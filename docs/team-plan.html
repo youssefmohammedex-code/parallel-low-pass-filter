@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Low Pass Filter Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a team plan document, calm and exact
+   IDEA a Swiss railway timetable: who runs on which line, on which day
+   PICTURE a 17-day schedule board with one lane per member and the deadline marked in red
+   COLOUR white ground, black ink, signal red for deadlines, one grey for quiet bars
+   TYPE Archivo wide 800 for headings and numerals + Archivo for text
+   LAYOUT title and ask across the top, schedule board full width beneath; then sections in one 1080px column, member tasks in a two-column grid that stacks below 720px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0e0e);--ink:light-dark(#111111,#f2f2f2);--mute:light-dark(#5c5c5c,#a8a8a8);--line:light-dark(#d9d9d9,#333333);--soft:light-dark(#f2f2f2,#1b1b1b);--bar:light-dark(#2b2b2b,#d6d6d6);--barInk:light-dark(#ffffff,#111111);--quiet:light-dark(#bdbdbd,#555555);--red:#e4002b}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1080px;margin:0 auto}
+h1,h2,h3{font-stretch:112%;font-weight:800;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,50px);text-wrap:balance;max-width:18ch}
+h2{font-size:clamp(24px,3vw,30px);margin-bottom:14px;text-wrap:balance}
+h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+.top{border-top:8px solid var(--ink)}
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px 40px;align-items:end}
+.ask{font-size:18px;margin-top:16px;max-width:60ch}
+.due{border-left:4px solid var(--red);padding-left:16px}
+.due b{display:block;font-stretch:112%;font-weight:800;font-size:clamp(36px,5vw,56px);line-height:1;color:var(--red);white-space:nowrap}
+.due span{color:var(--mute);font-size:14px;white-space:nowrap}
+nav{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-size:15px}
+nav a{color:var(--ink);text-decoration:none;border-bottom:2px solid var(--line);padding:8px 0}
+nav a:hover,nav a:focus-visible{border-color:var(--red);outline:none}
+.scroll{overflow-x:auto}
+.board{min-width:680px;margin-top:28px}
+.row{display:grid;grid-template-columns:8.5em minmax(0,1fr);align-items:center;border-bottom:1px solid var(--line)}
+.row .who{font-weight:700;font-size:15px;padding:10px 10px 10px 0;line-height:1.2}
+.row .who small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.lane{position:relative;height:52px}
+.days .lane{height:34px}
+.days{border-bottom:2px solid var(--ink)}
+.day{position:absolute;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-variant-numeric:tabular-nums;color:var(--mute)}
+.day.dl{color:var(--red);font-weight:800}
+.grid{position:absolute;top:0;bottom:0;border-left:1px solid var(--line)}
+.bar{position:absolute;top:9px;bottom:9px;background:var(--bar);color:var(--barInk);border-radius:3px;font-size:13px;line-height:1.15;padding:0 8px;display:flex;align-items:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border:2px solid var(--bg)}
+.bar.q{background:var(--quiet);color:var(--ink)}
+.bar.r{background:var(--red);color:#fff}
+.phase .lane{height:40px}
+.phase .bar{background:none;color:var(--ink);border:0;border-top:3px solid var(--ink);border-radius:0;top:6px;bottom:auto;padding:6px 4px 0;font-weight:700}
+.phase .bar.r{color:var(--red);border-color:var(--red)}
+.dline{position:absolute;top:0;bottom:0;width:0;border-left:3px solid var(--red);z-index:2}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+.sec{border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+th{font-weight:700;border-bottom:2px solid var(--ink)}
+td:first-child{font-weight:600;width:34%}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px}
+ul{margin:0 0 12px;padding-left:20px}
+li{margin-bottom:6px;max-width:68ch}
+code{font-family:ui-monospace,Consolas,monospace;font-size:14px;background:var(--soft);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+.members{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px}
+.m{border-top:3px solid var(--ink);padding:16px 0 20px}
+.m .tag{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+.m .n{font-stretch:112%;font-weight:800;font-size:44px;line-height:.9;color:var(--red)}
+.m .role{color:var(--mute);font-size:14px;margin-bottom:10px}
+.m.wide{grid-column:1/-1}
+.warn{background:var(--soft);border-left:4px solid var(--red);padding:14px 18px;margin:18px 0 0;max-width:none}
+.tips li{margin-bottom:10px}
+footer{color:var(--mute);font-size:13px}
+@media(max-width:720px){.members,.cols{grid-template-columns:minmax(0,1fr)}.head{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0;width:auto}}
+@media(prefers-reduced-motion:no-preference){.lane .bar{animation:grow .5s ease-out both}@keyframes grow{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}}
+</style>
+</head>
+<body>
+
+<header class="band top">
+<div class="wrap">
+<div class="head">
+<div>
+<h1>Parallel Low Pass Filter: team plan</h1>
+<p class="ask">Five members build one blur filter three ways (sequential, OpenMP and MPI) that all call one shared filtering function. Then we time and compare them. Everything is merged and checked by 13 Dec, so the last week is for timing runs and the report.</p>
+</div>
+<div class="due"><b>19 Dec</b><span>LMS submission, 11:59 pm</span><br><span>Discussions from 20 Dec</span></div>
+</div>
+<nav class="scroll" aria-label="Sections">
+<a href="#schedule">Schedule</a><a href="#requirements">Requirements</a><a href="#design">Shared design</a><a href="#tasks">Member tasks</a><a href="#working">How we work</a>
+</nav>
+
+<div class="scroll" id="schedule">
+<div class="board" id="board" aria-label="Schedule from 4 to 20 December"></div>
+</div>
+<p class="note">Days in December 2026. Dark bars: main task. Grey: support. Red: deadline and discussion.</p>
+</div>
+</header>
+
+<section class="band sec" id="requirements">
+<div class="wrap">
+<h2>What the course asks for</h2>
+<table class="stack">
+<thead><tr><th>Requirement</th><th>What it means for us</th></tr></thead>
+<tbody>
+<tr><td>Sequential, OpenMP and MPI versions</td><td>All three are compulsory. The parallel versions are what gets graded most.</td></tr>
+<tr><td>3×3 blur kernel, every value 1/9</td><td>Bonus: any kernel size (5×5, 7×7…). We build this in from day one, so we get it almost for free.</td></tr>
+<tr><td>Border pixels</td><td>Zero padding or border replication. We pick one and use it in all three versions.</td></tr>
+<tr><td>Threads, processes and image size set at run time</td><td>Nothing is hard-coded. Threads come from an argument, processes from <code>mpiexec -n</code>.</td></tr>
+<tr><td>Tests</td><td>Many image sizes and different numbers of threads and processes.</td></tr>
+<tr><td>Report</td><td>Description of the implementation, input/output screenshots, timing comparison and a conclusion.</td></tr>
+</tbody>
+</table>
+<p class="warn"><b>Academic integrity:</b> the course says copied or AI-generated code without permission counts as cheating. Each member writes their own part, and everyone must be able to explain all three versions in the discussion.</p>
+</div>
+</section>
+
+<section class="band sec" id="design">
+<div class="wrap">
+<h2>One shared function, three ways to split the work</h2>
+<div class="cols">
+<div>
+<h3>Shared function (agree on day 1)</h3>
+<ul>
+<li><b>Inputs:</b> input pixels, output buffer, width, height, number of colour channels, kernel size k, start row and end row.</li>
+<li><b>Kernel:</b> a k×k grid where every value is 1/k².</li>
+<li><b>Colour images:</b> each colour channel is filtered separately.</li>
+<li><b>Same results everywhere:</b> sequential, OpenMP and MPI must produce identical pixels.</li>
+</ul>
+</div>
+<div>
+<h3>Running and timing</h3>
+<ul>
+<li><b>Arguments:</b> <code>&lt;input image&gt; &lt;output image&gt; &lt;kernel size&gt;</code>, plus the thread count for OpenMP.</li>
+<li><b>MPI:</b> <code>mpiexec -n P program …</code>, where P can be any number, including 1 and odd numbers.</li>
+<li><b>What to time:</b> only filtering and data movement, not reading or writing the image file.</li>
+<li><b>Fair results:</b> 3–5 runs per setting, and report the average.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band sec" id="tasks">
+<div class="wrap">
+<h2>Who does what</h2>
+<div class="members" id="members"></div>
+</div>
+</section>
+
+<section class="band sec" id="working">
+<div class="wrap">
+<h2>How we work together</h2>
+<ul class="tips">
+<li><b>Code-review rotation:</b> M3 reviews M4's code and M4 reviews M3's. M2 reviews M1's, and M1 reviews M2's. M5 reads all of it while writing the report. This way everyone can answer questions about any part of the code.</li>
+<li><b>Install MPI early:</b> get MS-MPI (or your platform's MPI) working on every laptop by 6 Dec. It's the most common thing to go wrong.</li>
+<li><b>Check outputs every time:</b> no parallel result counts until the compare tool shows zero differing pixels against the sequential output.</li>
+<li><b>Expect parallel to lose sometimes:</b> on small images or with too many processes, communication costs more than it saves. Show this in the report. It makes a strong conclusion.</li>
+<li><b>Submit on 19 Dec during the day,</b> not at 11:59 pm.</li>
+<li><b>Discussion practice from 19 Dec:</b> each member explains a part they didn't write.</li>
+</ul>
+</div>
+</section>
+
+<footer class="band sec"><div class="wrap">HPC Fall 2026, Project #1: Parallel Low Pass Filter (Blurring). Team plan, written 4 Dec 2026.</div></footer>
+
+<script>
+{
+const D0=4,D1=20,N=D1-D0+1;
+const L=d=>((d-D0)/N*100).toFixed(3)+'%';
+const W=(a,b)=>((b-a+1)/N*100).toFixed(3)+'%';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bar=(a,b,t,c='')=>`<div class="bar ${c}" style="left:${L(a)};width:${W(a,b)}" title="${esc(t)}: ${a}–${b} Dec">${esc(t)}</div>`;
+const phases=[[4,6,'Setup'],[7,11,'Build'],[12,13,'Verify'],[14,16,'Benchmark'],[17,18,'Report'],[19,19,'Submit','r'],[20,20,'Discuss','r']];
+const lanes=[
+ ['M1','Shared code',[[4,6,'Shared code + compare tool'],[7,13,'Merge, help with MPI','q'],[14,16,'Run tests','q'],[17,18,'Review M2']]],
+ ['M2','Sequential',[[4,6,'Sequential version'],[7,11,'Test images + kernel sizes'],[12,13,'Bonus check'],[14,16,'Run tests','q'],[17,18,'Review M1']]],
+ ['M3','OpenMP',[[4,6,'Read up, set up','q'],[7,11,'OpenMP version'],[12,13,'Verify'],[14,16,'Thread runs','q'],[17,18,'Review M4']]],
+ ['M4','MPI',[[4,6,'Install MPI for team'],[7,11,'MPI version'],[12,13,'Verify'],[14,16,'Process runs','q'],[17,18,'Review M3']]],
+ ['M5','Benchmarks + report',[[4,6,'Report outline','q'],[7,11,'Benchmark script'],[12,13,'Dry run','q'],[14,16,'Runs + charts'],[17,18,'Write report']]]
+];
+let days='';
+for(let d=D0;d<=D1;d++)days+=`<div class="day ${d>=19?'dl':''}" style="left:${L(d)};width:${W(d,d)}">${d}</div>`;
+const grid=()=>{let g='';for(let d=D0+1;d<=D1;d++)g+=`<div class="grid" style="left:${L(d)}"></div>`;return g};
+const dl=`<div class="dline" style="left:${L(20)}" aria-hidden="true"></div>`;
+const board=document.getElementById('board');
+board.innerHTML=
+ `<div class="row days"><div class="who">December</div><div class="lane">${days}</div></div>`+
+ `<div class="row phase"><div class="who">Phase</div><div class="lane">${phases.map(p=>bar(p[0],p[1],p[2],p[3]||'')).join('')}</div></div>`+
+ lanes.map(([m,r,bs])=>`<div class="row"><div class="who">${m}<small>${esc(r)}</small></div><div class="lane">${grid()}${bs.map(b=>bar(b[0],b[1],b[2],b[3]||'')).join('')}${dl}</div></div>`).join('')+
+ `<div class="row"><div class="who">Everyone</div><div class="lane">${grid()}${bar(19,19,'Submit','r')}${bar(20,20,'Discuss','r')}${dl}</div></div>`;
+
+const members=[
+ ['1','Shared code and integration','Team lead',[
+  'Set up the GitHub repo and project structure from the course template.',
+  'Write the shared code: reading and writing images through the template, building the kernel, border handling, argument parsing and timing.',
+  'Write a compare tool that checks two output images pixel by pixel, so OpenMP and MPI outputs can be confirmed identical to the sequential one.',
+  'Merge everyone\'s code and keep the build working.',
+  'From 7 Dec, help Member 4 with MPI, since it is the heaviest task.']],
+ ['2','Sequential version and test images','Reference output',[
+  'Write the sequential blur. It is the reference output the other two are checked against.',
+  'Check it by hand on a tiny made-up image, like the example in the PDF.',
+  'Collect test images: the course dataset plus small, medium, large and very large (4K or bigger) images, in colour and grayscale.',
+  'Confirm the bonus works for kernel sizes 3, 5, 7, 9 and 15.']],
+ ['3','OpenMP version','Shared memory',[
+  'Split the work by rows across threads.',
+  'Read the thread count from the command line.',
+  'Try static, dynamic and guided scheduling. Report which is fastest and why.',
+  'Check the output matches the sequential version.',
+  'Measure 1, 2, 4, 8 and 16 threads.']],
+ ['4','MPI version','Distributed memory',[
+  'Process 0 reads the image and sends the image size and kernel size to all processes.',
+  'Split the image into row blocks with MPI_Scatterv, which handles heights that don\'t divide evenly by the number of processes.',
+  'Send each process the k/2 extra rows just above and below its block (halo rows), so it can compute its edge pixels.',
+  'Each process filters its block. Collect results with MPI_Gatherv, and process 0 writes the output image.',
+  'Make it work with any -n, including 1 and odd numbers. Check against the sequential output.']],
+ ['5','Benchmarks and report','Results and write-up',[
+  'Write a script that runs every combination of image size × kernel size × threads or processes, 3–5 runs each, and takes the average.',
+  'Put the results in Excel. Make charts of time, speedup (sequential ÷ parallel time) and efficiency (speedup ÷ threads or processes).',
+  'Take the input/output screenshots.',
+  'Write the report: introduction, convolution and border method, one section per version (each implementer writes their own paragraph), results, comparison and conclusion.'],true]
+];
+document.getElementById('members').innerHTML=members.map(([n,t,r,items,wide])=>
+ `<article class="m${wide?' wide':''}"><div class="tag"><span class="n">M${n}</span><h3>${esc(t)}</h3></div><div class="role">${esc(r)}</div><ul>${items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul></article>`).join('');
+}
+</script>
+</body>
+</html>
