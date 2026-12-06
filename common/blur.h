@@ -40,5 +40,28 @@ int halo_rows(int k);
 //
 // Columns are never split, so the left and right edges are always real image
 // edges and are always replicated.
+//
+// Examples (w = width, h = height, c = channels):
+//
+//   Whole image (sequential):
+//       blur_rows(in, w, h, c, k, 0, h, out);
+//
+//   Rows [a, b) of the whole image (one OpenMP thread's share):
+//       blur_rows(in, w, h, c, k, a, b, out + (size_t)a * w * c);
+//     `in` is still the whole image, so the rows above a and below b are
+//     available and nothing extra is needed. Note the output pointer is moved
+//     to row a, because out row 0 is in row row_begin.
+//
+//   One MPI block of `rows` rows with `top` halo rows above and `bottom` below:
+//       buffer holds top + rows + bottom rows
+//       blur_rows(buffer, w, top + rows + bottom, c, k, top, top + rows, my_out);
+//     my_out receives exactly `rows` rows, ready for MPI_Gatherv.
+//     top    = (first block) ? 0 : halo_rows(k)
+//     bottom = (last block)  ? 0 : halo_rows(k)
+//
+// It is safe to call from many threads at once, as long as each call writes a
+// different part of `out`. It only reads `in` and keeps no shared state.
+// Call it once per thread on a range of rows rather than once per row: each
+// call allocates a small array of k row pointers.
 void blur_rows(const unsigned char* in, int width, int in_rows, int channels, int k,
                int row_begin, int row_end, unsigned char* out);

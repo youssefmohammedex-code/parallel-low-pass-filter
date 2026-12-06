@@ -27,6 +27,9 @@ The bonus is supported: any odd kernel size k (3, 5, 7, ...), where every kernel
 
 ## Shared code (`common/`)
 
+**Read [docs/SHARED_CODE_GUIDE.md](docs/SHARED_CODE_GUIDE.md) before writing your version.** It explains how the blur works and
+gives step-by-step instructions for each member.
+
 Every version uses the same files, so any speedup comes only from how the work is split:
 
 | File | What it gives you |
