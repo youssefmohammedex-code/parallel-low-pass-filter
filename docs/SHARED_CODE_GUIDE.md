@@ -3,6 +3,9 @@
 Read this before you write your version. It explains what each shared file does, how the blur works
 inside, and exactly how each member should use it.
 
+New to the project? Set up first with [GETTING_STARTED.md](GETTING_STARTED.md): tools, Visual Studio,
+branches and pull requests.
+
 Contents:
 
 1. [What's in `common/`](#1-whats-in-common)
@@ -198,11 +201,16 @@ The whole image is in shared memory, so every thread can read any row. The only 
 
 ## 6. M4: MPI
 
-Each process has its own memory, so the image has to be **sent** to the processes and the results
-**collected**. This is the hardest part. Read `test_split_matches_whole` in `tests/test_blur.cpp`:
-it does exactly the splitting and halo logic below, without MPI, and it passes.
+**Status: done and merged** ([PR #2](https://github.com/youssefmohammedex-code/parallel-low-pass-filter/pull/2)).
+The code is in [`mpi/main.cpp`](../mpi/main.cpp). Its numbered comments (`---- 1. Arguments`, `---- 2. ...`)
+follow the steps below. It's also the best example of a complete version that uses the shared code:
+argument checks, loading, timing, calling `blur_rows`, saving and error handling.
 
-### Step by step
+Each process has its own memory, so the image has to be **sent** to the processes and the results
+**collected**. `test_split_matches_whole` in `tests/test_blur.cpp` does exactly the splitting and halo
+logic below, without MPI, and checks it gives the same pixels as blurring the whole image.
+
+### How it works, step by step
 
 1. **`MPI_Init`, rank, size.** Only rank 0 reads the arguments' image with `load_image`.
    (Every rank can parse `k` from `argv`; only rank 0 touches the file.)
@@ -260,22 +268,42 @@ it does exactly the splitting and halo logic below, without MPI, and it passes.
 8. **Gather** with `MPI_Gatherv(my_out, counts[rank], ..., out, counts, displs, ...)` to rank 0,
    then rank 0 calls `save_png`.
 9. **Timing:** `MPI_Barrier`, then `MPI_Wtime()` from just before the scatter to just after the
-   gather, printed by rank 0.
+   gather, printed by rank 0 as `time_ms`. A second line, `breakdown_ms scatter=.. halo=.. blur=.. gather=..`,
+   shows where the time went. `blur` is the slowest rank's blur time, found with `MPI_Reduce(..., MPI_MAX, ...)`,
+   because the gather can't finish before the slowest rank does.
 
-### The limit you must handle
+### The process limit
 
 Step 6 only asks the **direct** neighbour for halo rows. That works only if every block has at least
-`r` rows, meaning `height / P >= r`. With many processes, a short image and a big k, it fails.
-Check it on every rank before scattering. If it's violated, print a clear error from rank 0 and exit
-with code 1 on all ranks (or handle it some other way and explain it in the report).
+`r` rows, meaning `height / P >= r`. With many processes, a short image and a big k, it would give
+wrong pixels. The program checks this on every rank before scattering. If it's violated, rank 0
+prints a clear error (for example "Use at most 4 processes for this kernel size") and every rank exits
+with code 1, so nothing hangs. For real photos this never matters: a 1080-row image with k = 15 allows
+up to 154 processes.
 
-### Testing it
+### How it was tested
 
-- First scatter and gather with **no** blur (copy the middle rows into `my_out`). The output must
-  equal the input for `-n 1, 2, 3, 4`.
-- Then add the halos and the blur. `-n 1` must equal the sequential output, and `-n 3` must equal
-  `-n 1`.
-- `python tests/run_tests.py` does all of this for 1–4 processes and k = 3, 5, 7.
+- **118 runs compared byte for byte** with an independent reference blur (border replication,
+  rounding to nearest): gray, RGB and RGBA images, k = 1, 3, 5, 7, 15, 1–6 processes, including an
+  image narrower than the kernel. All identical.
+- **Error cases:** too many processes, even or invalid k, missing arguments, missing input file and
+  unwritable output all exit with a message and don't hang.
+- CI runs `tests/run_tests.py` on every PR: 1–4 processes, k = 3, 5, 7, compared with the sequential
+  output once that's merged.
+
+### First timings (4K RGB image, k = 7, Release, one 16-thread laptop)
+
+| Processes | Total | Speedup | Scatter + gather | Blur (slowest rank) |
+|---|---|---|---|---|
+| 1 | 640 ms | 1.0× | 9 ms | 632 ms |
+| 2 | 332 ms | 1.9× | 13 ms | 322 ms |
+| 4 | 178 ms | 3.6× | 16 ms | 169 ms |
+| 8 | 134 ms | 4.8× | 26 ms | 124 ms |
+| 16 | 118 ms | 5.4× | 23 ms | 101 ms |
+
+The blur part keeps shrinking as processes are added, but scattering and gathering the image doesn't,
+so the speedup levels off. Above 8 processes, they also compete for the laptop's shared cores and
+memory bandwidth. M5 will redo these properly (3–5 runs each, real images) for the report.
 
 ---
 
@@ -283,6 +311,8 @@ with code 1 on all ranks (or handle it some other way and explain it in the repo
 
 - Every program prints `time_ms <number>` on success. Your script should read that line, not time
   the whole program, because loading and saving the PNG would swamp the result.
+- The MPI version also prints `breakdown_ms scatter=.. halo=.. blur=.. gather=..`. Record it too:
+  a stacked bar of communication vs. computation per process count explains the MPI speedup curve.
 - Run each setting 3–5 times and report the average. Close other programs while timing.
 - Settings to cover: image size (small to 4K+) × k (3, 7, 15) × threads (1, 2, 4, 8, 16) or
   processes (1, 2, 4, 8).

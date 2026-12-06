@@ -11,24 +11,39 @@ The bonus is supported: any odd kernel size k (3, 5, 7, ...), where every kernel
 
 **Deadline:** LMS submission on 19 Dec 2026, 11:59 pm. Discussions start on 20 Dec.
 
+## Start here
+
+1. **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: install the tools, open the project in Visual Studio,
+   and the branch → commit → pull request routine.
+2. **[docs/SHARED_CODE_GUIDE.md](docs/SHARED_CODE_GUIDE.md)**: how the shared code works, and step-by-step
+   instructions for each member's task.
+
+## Status
+
+| Part | Owner | Status |
+|---|---|---|
+| Shared code (`common/`) + unit tests | M1 | Done |
+| MPI version | M4 | Done |
+| Sequential version | M2 | Next. CI compares the others against it once it's merged. |
+| OpenMP version | M3 | Not merged yet |
+| Benchmarks and report | M5 | Not merged yet |
+
 ## Folders
 
 | Folder | Contents | Owner |
 |---|---|---|
-| `common/` | Image read/write (course template), kernel, border handling, arguments, timing | M1 |
+| `common/` | Shared code: image read/write (stb), blur, arguments, timing | M1 |
 | `sequential/` | Sequential version | M2 |
 | `openmp/` | OpenMP version | M3 |
 | `mpi/` | MPI version | M4 |
-| `tools/` | Pixel-by-pixel compare tool | M1 |
+| `tests/` | Unit tests of the shared code, and the program tests CI runs | M1 |
 | `benchmarks/` | Run scripts and result tables | M5 |
-| `images/input/`, `images/output/` | Test images and results | M2 |
+| `images/input/`, `images/output/` | Test images and results (output is not committed) | M2 |
 | `report/` | Report, charts and screenshots | M5 |
-| `docs/` | Team plan | |
+| `docs/` | Getting started, shared code guide, team plan | |
 
 ## Shared code (`common/`)
 
-**Read [docs/SHARED_CODE_GUIDE.md](docs/SHARED_CODE_GUIDE.md) before writing your version.** It explains how the blur works and
-gives step-by-step instructions for each member.
 
 Every version uses the same files, so any speedup comes only from how the work is split:
 
