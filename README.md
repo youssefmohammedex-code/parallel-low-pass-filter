@@ -25,10 +25,41 @@ The bonus is supported: any odd kernel size k (3, 5, 7, ...), where every kernel
 | `report/` | Report, charts and screenshots | M5 |
 | `docs/` | Team plan | |
 
+## Command lines (the tests depend on these)
+
+```
+lpf_sequential <input> <output> <kernel size>
+lpf_openmp     <input> <output> <kernel size> <threads>
+mpiexec -n P lpf_mpi <input> <output> <kernel size>
+```
+
+The programs must read and write PNG images.
+
+## Build and test
+
+CMake builds every `.cpp` file in `common/` into each version, and each version from its own folder.
+A folder with no code yet is skipped.
+
+```
+cmake -S . -B build
+cmake --build build --config Release
+python tests/run_tests.py --bin-dir build/bin
+```
+
+The tests need Python with `numpy` and `pillow`. They check two things:
+
+1. The sequential output matches a reference blur computed by the test (within 1 grey level),
+   using either zero padding or border replication, with kernel sizes 3, 5 and 7.
+2. Every OpenMP run (1, 2, 3, 4 and 8 threads) and every MPI run (1, 2, 3 and 4 processes)
+   gives exactly the same pixels as the sequential version.
+
+GitHub Actions runs the same build and tests on every pull request (`.github/workflows/ci.yml`).
+A pull request can only be merged into `main` when the `build-and-test` check passes.
+
 ## Team rules
 
 - Work on your own branch (`m1-common`, `m3-openmp`, ...) and open a pull request into `main`.
-  Your review partner approves it before it's merged.
+  Direct pushes to `main` are blocked. The pull request can be merged once its tests pass.
 - No parallel result counts until the compare tool shows zero differing pixels against the sequential output.
 - Time only the filtering and data movement, not reading or writing the image file.
 - Write your own code. The course treats copied or AI-generated code without permission as cheating.
