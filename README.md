@@ -25,6 +25,31 @@ The bonus is supported: any odd kernel size k (3, 5, 7, ...), where every kernel
 | `report/` | Report, charts and screenshots | M5 |
 | `docs/` | Team plan | |
 
+## Shared code (`common/`)
+
+Every version uses the same files, so any speedup comes only from how the work is split:
+
+| File | What it gives you |
+|---|---|
+| `image_io.h` | `Image` (flat array, row by row, channels side by side), `load_image`, `save_png` |
+| `blur.h` | `blur_rows(...)` computes any range of rows. Also `valid_kernel_size(k)` and `halo_rows(k)` |
+| `timer.h` | `Timer`, for timing the filtering only |
+| `args.h` | `parse_positive_int`, for reading numbers from the command line |
+
+Choices built into `blur_rows`, so all versions match pixel for pixel:
+
+- **Borders:** replication (pixels outside the image copy the nearest edge pixel).
+- **Channels:** each image keeps its own channel count (gray = 1, RGB = 3, RGBA = 4).
+- **Arithmetic:** whole-number sum of the k×k pixels, divided once and rounded to the nearest value. There is no floating point, so results are exact.
+
+How each version calls it:
+
+- **Sequential:** `blur_rows(in, w, h, c, k, 0, h, out)`, computing all rows at once.
+- **OpenMP:** each thread calls it on its own range of rows of the whole image.
+- **MPI:** each process calls it on its block plus `halo_rows(k)` real rows from each neighbour.
+  Rows past the buffer are replicated, which is only correct at the real top and bottom of the image.
+  So the halo rows must be there wherever a neighbour exists.
+
 ## Command lines (the tests depend on these)
 
 ```

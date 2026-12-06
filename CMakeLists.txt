@@ -10,26 +10,21 @@ endif()
 # All programs end up in build/bin
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-# Shared code (image I/O, kernel, borders, arguments, timing) is compiled into every program.
-file(GLOB COMMON_SRC CONFIGURE_DEPENDS common/*.cpp common/*.c)
+# Shared code (image I/O, blur, arguments, timing), built once and linked into every program.
+file(GLOB COMMON_SRC CONFIGURE_DEPENDS common/*.cpp)
+add_library(lpf_common STATIC ${COMMON_SRC})
+target_include_directories(lpf_common PUBLIC common)
 
-# Optional: used only if the team's image code needs OpenCV.
-find_package(OpenCV QUIET)
-
-# Builds one version from the .cpp/.c files in its folder.
+# Builds one version from the .cpp files in its folder.
 # A folder with no sources yet is skipped, so the build works while code is still being written.
 function(add_version target dir)
-  file(GLOB SRC CONFIGURE_DEPENDS ${dir}/*.cpp ${dir}/*.c)
+  file(GLOB SRC CONFIGURE_DEPENDS ${dir}/*.cpp)
   if(NOT SRC)
     message(STATUS "${dir}/ has no sources yet: skipping ${target}")
     return()
   endif()
-  add_executable(${target} ${SRC} ${COMMON_SRC})
-  target_include_directories(${target} PRIVATE common)
-  if(OpenCV_FOUND)
-    target_include_directories(${target} PRIVATE ${OpenCV_INCLUDE_DIRS})
-    target_link_libraries(${target} PRIVATE ${OpenCV_LIBS})
-  endif()
+  add_executable(${target} ${SRC})
+  target_link_libraries(${target} PRIVATE lpf_common)
 endfunction()
 
 add_version(lpf_sequential sequential)
@@ -45,3 +40,9 @@ if(TARGET lpf_mpi)
   find_package(MPI REQUIRED)
   target_link_libraries(lpf_mpi PRIVATE MPI::MPI_CXX)
 endif()
+
+# Unit tests for the shared code (run with: ctest --test-dir build -C Release)
+enable_testing()
+add_executable(test_blur tests/test_blur.cpp)
+target_link_libraries(test_blur PRIVATE lpf_common)
+add_test(NAME test_blur COMMAND test_blur WORKING_DIRECTORY ${CMAKE_BINARY_DIR})

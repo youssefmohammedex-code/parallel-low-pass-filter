@@ -24,5 +24,8 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j
 
-      - name: Test
+      - name: Unit tests (shared blur)
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Program tests (sequential, OpenMP, MPI)
         run: python3 tests/run_tests.py --bin-dir build/bin
