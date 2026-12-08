@@ -100,6 +100,9 @@ no matter how the rows are split**. The tests rely on that: they demand zero dif
 
 ## 3. The rules every version follows
 
+- **No libraries except for image reading and writing** (the TA's rule). Loading and saving go through
+  `load_image` / `save_png`, which use stb. Everything else is our own code: the C++ standard library,
+  OpenMP and MPI only. Never include OpenCV or any other image-processing or math library.
 - **Command lines** (the CI tests call your program exactly like this):
 
   ```
@@ -363,3 +366,4 @@ Every pull request runs the same build and tests on GitHub. It can only be merge
 | MPI: only rank 0 exits on an error | The other ranks hang forever. |
 | Timing `load_image` / `save_png` | Times dominated by file I/O, so the speedups look meaningless. |
 | Calling `blur_rows` once per row in a loop | Slower, because each call allocates a small array. |
+| Using a library for anything except reading or writing the image (OpenCV, `blur()`, `filter2D()`, ...) | Breaks the TA's rule. Only `common/image_io.cpp` may use a library. Everything else must be our own code. |
