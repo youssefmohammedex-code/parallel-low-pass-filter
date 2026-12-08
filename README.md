@@ -103,6 +103,12 @@ A pull request can only be merged into `main` when the `build-and-test` check pa
 
 - Work on your own branch (`m1-common`, `m3-openmp`, ...) and open a pull request into `main`.
   Direct pushes to `main` are blocked. The pull request can be merged once its tests pass.
-- No parallel result counts until the compare tool shows zero differing pixels against the sequential output.
+- **Libraries: only for reading and writing images.** The TA's rule: a library may load and save the image
+  (we use stb_image and stb_image_write, only in `common/image_io.cpp`), but **everything else must be our
+  own code**. No OpenCV, no `blur()` or `filter2D()`, no other image-processing or math libraries in the
+  programs. The C++ standard library, OpenMP and MPI are fine. Python helpers in `tests/`, `tools/` and
+  `benchmarks/` (numpy, Pillow) are fine because they only check or time the programs, never run inside them.
+- No parallel result counts until the tests show zero differing pixels against the sequential output.
 - Time only the filtering and data movement, not reading or writing the image file.
-- Write your own code. The course treats copied or AI-generated code without permission as cheating.
+- Don't copy code from other teams. That counts as cheating. AI help is allowed, but you must understand
+  and be able to explain every line of your part in the discussion.
