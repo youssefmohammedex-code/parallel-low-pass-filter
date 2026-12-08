@@ -7,7 +7,6 @@ HPC Fall 2026, Project #1. A blur filter for images, built three ways:
 - **MPI**: processes, with the image split into row blocks
 
 All three call the same shared filtering function, so their outputs must match pixel for pixel.
-The bonus is supported: any odd kernel size k (3, 5, 7, ...), where every kernel value is 1/k².
 
 **Deadline:** LMS submission on 19 Dec 2026, 11:59 pm. Discussions start on 20 Dec.
 
@@ -17,6 +16,27 @@ The bonus is supported: any odd kernel size k (3, 5, 7, ...), where every kernel
    and the branch → commit → pull request routine.
 2. **[docs/SHARED_CODE_GUIDE.md](docs/SHARED_CODE_GUIDE.md)**: how the shared code works, and step-by-step
    instructions for each member's task.
+3. **The bonus below.** Every version must support it, so read it before you start coding.
+
+## Bonus: dynamic kernel size (every version must support it)
+
+From the project PDF: *"make it work on a dynamic kernel filter size instead of fixed 3x3."*
+We are doing the bonus. The kernel size **k** is chosen by the user on the command line, and the kernel is
+k×k with every value 1/k². k must be odd (1, 3, 5, 7, ..., 15, ...) so the kernel has a centre pixel.
+
+The shared `blur_rows` already handles any k. What each member has to do:
+
+- **Read k from the command line** (3rd argument) with `parse_positive_int`, and check it with
+  `valid_kernel_size(k)`. Reject even or invalid values with a clear message.
+- **Pass k through** to `blur_rows`. **Never write 3, 9 or 1/9 anywhere in your code.** The only place k
+  matters is inside `blur_rows`, and it already uses k.
+- **MPI** uses `halo_rows(k)` (= k/2) rows from each neighbour. This is already done in `mpi/main.cpp`.
+- **Test with several k.** CI runs k = 3, 5 and 7 on every pull request, and fails if any of them is wrong.
+  Also try a big one yourself, for example k = 15.
+- **Show it in the report (M5, with everyone's timings):** the same photo with k = 3, 9 and 15 side by side,
+  and a table or chart of time against k for each version. See section 7 of the guide.
+
+Details: [section 3 of the shared code guide](docs/SHARED_CODE_GUIDE.md#the-bonus-dynamic-kernel-size).
 
 ## Status
 

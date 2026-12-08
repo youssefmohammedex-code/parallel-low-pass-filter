@@ -96,6 +96,9 @@ The bottom bar now shows your branch.
   Your program (`lpf_sequential.exe`, `lpf_openmp.exe`) then appears in the target dropdown at the top.
 - Follow your section of [SHARED_CODE_GUIDE.md](SHARED_CODE_GUIDE.md). `mpi/main.cpp` is a finished,
   commented example of a version using the shared code.
+- **Bonus: the kernel size k must be dynamic.** Read it from the command line and pass it to `blur_rows`.
+  Never hard-code 3 or 1/9. See
+  [the bonus section of the guide](SHARED_CODE_GUIDE.md#the-bonus-dynamic-kernel-size).
 
 ### d. Commit and push
 
@@ -141,6 +144,15 @@ mpiexec -n 4 out\build\x64-Release\bin\lpf_mpi.exe images\input\photo.png images
 Each prints `time_ms <number>` (the filtering time only). MPI also prints a `breakdown_ms` line.
 `images/output/` is ignored by git, so results there never get committed.
 
+The last number is the kernel size k (the bonus). Change it to see the blur get stronger and slower:
+
+```
+out\build\x64-Release\bin\lpf_sequential.exe images\input\photo.png images\output\k3.png  3
+out\build\x64-Release\bin\lpf_sequential.exe images\input\photo.png images\output\k15.png 15
+```
+
+k must be odd. An even k like 4 is rejected with the usage message.
+
 ### Run the same tests as CI, on your machine
 
 ```
@@ -149,7 +161,8 @@ python tests\run_tests.py --bin-dir out\build\x64-Release\bin
 
 It creates test images, runs every program you've built (OpenMP with 1–8 threads, MPI with 1–4 processes,
 kernel sizes 3, 5, 7), and checks the outputs against the sequential version pixel by pixel.
-Run it before pushing, and you'll know CI will pass.
+Run it before pushing, and you'll know CI will pass. To test more kernel sizes for the bonus, add
+`--kernels 1,3,5,7,15`.
 
 ---
 

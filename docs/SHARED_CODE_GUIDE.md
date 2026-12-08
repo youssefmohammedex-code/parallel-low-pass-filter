@@ -10,7 +10,8 @@ Contents:
 
 1. [What's in `common/`](#1-whats-in-common)
 2. [How the blur works](#2-how-the-blur-works)
-3. [The rules every version follows](#3-the-rules-every-version-follows)
+3. [The rules every version follows](#3-the-rules-every-version-follows), including
+   [the bonus: dynamic kernel size](#the-bonus-dynamic-kernel-size)
 4. [M2: sequential](#4-m2-sequential)
 5. [M3: OpenMP](#5-m3-openmp)
 6. [M4: MPI](#6-m4-mpi)
@@ -120,6 +121,51 @@ no matter how the rows are split**. The tests rely on that: they demand zero dif
   a failure.
 - Put your `.cpp` file(s) in your folder (`sequential/`, `openmp/`, `mpi/`). CMake finds them.
   One of them must contain `main`.
+- **The kernel size k is dynamic** (the bonus, below). It comes from the command line, never from your code.
+
+### The bonus: dynamic kernel size
+
+The project PDF's bonus: *"make it work on a dynamic kernel filter size instead of fixed 3x3."*
+**We are doing it, and every version must support it.**
+
+**What it means.** The user picks k when running the program, and the kernel is k×k with every value 1/k²:
+
+| k | Kernel | Each output pixel is the average of | Halo rows (MPI) |
+|---|---|---|---|
+| 1 | 1×1 | itself (the image comes out unchanged) | 0 |
+| 3 | 3×3, values 1/9 | 9 pixels | 1 |
+| 5 | 5×5, values 1/25 | 25 pixels | 2 |
+| 15 | 15×15, values 1/225 | 225 pixels | 7 |
+
+k must be **odd**, so the kernel has a centre pixel to place on the pixel being computed.
+Bigger k means a stronger blur, and k² more work per pixel.
+
+**How the shared code supports it.** Nothing about the kernel is fixed anywhere:
+
+- `blur_rows(..., k, ...)` takes k as an argument. It looks at the k rows and k columns around each
+  pixel, and divides the sum by k·k. There is no stored kernel array, because every value is the same 1/k².
+- `valid_kernel_size(k)` says whether k is usable (odd and at least 1).
+- `halo_rows(k)` gives k/2, the number of rows a block needs from each neighbour.
+- Border replication works for any k, even k wider than the image: positions past the edge are clamped
+  to the edge pixel.
+
+**What your version must do:**
+
+1. Read k as the 3rd argument with `parse_positive_int`, and check it with `valid_kernel_size`
+   (see "The part every version shares" below). On a bad value, print the usage line and return 1.
+2. Pass that same `k` to every `blur_rows` call.
+3. **Never hard-code 3, 9, 1/9, or a 3×3 array.** If your code would still be correct with the literal 3
+   replaced by 15, you're fine.
+4. Test with at least k = 1, 3, 5, 7 and 15. CI checks 3, 5 and 7 on every pull request, and
+   `tests/run_tests.py --kernels 1,3,5,7,15` checks more locally.
+
+**How to show it** (so the graders notice it):
+
+- **Pictures:** one photo blurred with k = 3, 9 and 15 side by side in the report.
+- **Timing:** time against k (3, 7, 15) for each version. The work per pixel grows with k², so a bigger
+  kernel gives each thread or process more work for the same amount of communication. The parallel
+  speedup should therefore improve as k grows. That's a strong point to make in the conclusion.
+- **Discussion:** run the program live with two different k values.
 
 ### The part every version shares
 
@@ -165,8 +211,9 @@ Your version is the reference that the others are compared against, and it's the
   blur_rows(in.data.data(), in.width, in.height, in.channels, k, 0, in.height, out.data.data());
   ```
 
+- `k` comes from the command line (the bonus, section 3). Don't fix it to 3.
 - Check it by hand on a tiny image (the worked example in section 2 is a good one), then compare it
-  with an image editor's box blur on a real photo.
+  with an image editor's box blur on a real photo. Try k = 1 too: the output must equal the input.
 - You also own the test images (`images/input/`): small, medium, large and 4K+, colour and gray.
   Images over ~10 MB shouldn't go in git. Write down in the README where to download them.
 
@@ -177,6 +224,8 @@ Your version is the reference that the others are compared against, and it's the
 The whole image is in shared memory, so every thread can read any row. The only question is
 **which rows each thread computes**.
 
+- Read k as the 3rd argument, exactly like the sequential version (the bonus, section 3). Every
+  thread passes the same `k` to `blur_rows`.
 - Read the thread count as the 4th argument (`parse_positive_int`) and call
   `omp_set_num_threads(threads)` before the parallel region.
 - Each thread computes its own range of rows `[a, b)` of the whole image:
@@ -208,6 +257,9 @@ The whole image is in shared memory, so every thread can read any row. The only 
 The code is in [`mpi/main.cpp`](../mpi/main.cpp). Its numbered comments (`---- 1. Arguments`, `---- 2. ...`)
 follow the steps below. It's also the best example of a complete version that uses the shared code:
 argument checks, loading, timing, calling `blur_rows`, saving and error handling.
+
+**Bonus:** k is dynamic here too. It's read from the command line, the halo is `halo_rows(k)` = k/2 rows,
+and it was tested with k = 1, 3, 5, 7 and 15.
 
 Each process has its own memory, so the image has to be **sent** to the processes and the results
 **collected**. `test_split_matches_whole` in `tests/test_blur.cpp` does exactly the splitting and halo
@@ -321,6 +373,11 @@ memory bandwidth. M5 will redo these properly (3–5 runs each, real images) for
   processes (1, 2, 4, 8).
 - Report: **speedup** = sequential time ÷ parallel time; **efficiency** = speedup ÷ threads or
   processes.
+- **Bonus section of the report (dynamic kernel size, see section 3):**
+  - the same photo with k = 3, 9 and 15 side by side, with the input next to them
+  - a chart of time against k (3, 7, 15) for each version at a fixed thread/process count
+  - the speedup for each k: it should grow with k, because there's more computation for the same
+    communication. Explain that in the conclusion.
 - Expect MPI to lose on small images and with more processes than cores, because sending the image
   around costs more than the blur. Say so and explain it: it's a strong point for the conclusion.
 
@@ -332,6 +389,8 @@ memory bandwidth. M5 will redo these properly (3–5 runs each, real images) for
   open a pull request and tell the team.
 - Don't change the blur's behaviour (border method, rounding) without telling everyone. The tests
   and every version's output depend on it.
+- Keep `blur_rows` working for any odd k (the bonus). The unit tests check k = 1, 3, 5, 7 and 9, and
+  wider-than-image kernels up to 15.
 - If you add a `.cpp` to `common/`, CMake picks it up automatically.
 - Be ready to explain `blur.cpp` line by line in the discussion; section 2 is the summary.
 
@@ -366,4 +425,5 @@ Every pull request runs the same build and tests on GitHub. It can only be merge
 | MPI: only rank 0 exits on an error | The other ranks hang forever. |
 | Timing `load_image` / `save_png` | Times dominated by file I/O, so the speedups look meaningless. |
 | Calling `blur_rows` once per row in a loop | Slower, because each call allocates a small array. |
+| Hard-coding k = 3 (a 3×3 array, `/ 9`, `1.0/9`, `- 1 ... + 1` loops) | Loses the bonus, and CI fails for k = 5 and 7. Always read k from the command line and pass it to `blur_rows`. |
 | Using a library for anything except reading or writing the image (OpenCV, `blur()`, `filter2D()`, ...) | Breaks the TA's rule. Only `common/image_io.cpp` may use a library. Everything else must be our own code. |
