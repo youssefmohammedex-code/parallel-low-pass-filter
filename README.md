@@ -106,8 +106,8 @@ A pull request can only be merged into `main` when the `build-and-test` check pa
 - **Libraries: only for reading and writing images.** The TA's rule: a library may load and save the image
   (we use stb_image and stb_image_write, only in `common/image_io.cpp`), but **everything else must be our
   own code**. No OpenCV, no `blur()` or `filter2D()`, no other image-processing or math libraries in the
-  programs. The C++ standard library, OpenMP and MPI are fine. Python in `tests/` and `benchmarks/` is fine
-  because it only runs around the programs, never inside them.
+  programs. The C++ standard library, OpenMP and MPI are fine. Python helpers in `tests/`, `tools/` and
+  `benchmarks/` (numpy, Pillow) are fine because they only check or time the programs, never run inside them.
 - No parallel result counts until the tests show zero differing pixels against the sequential output.
 - Time only the filtering and data movement, not reading or writing the image file.
 - Don't copy code from other teams. That counts as cheating. AI help is allowed, but you must understand
