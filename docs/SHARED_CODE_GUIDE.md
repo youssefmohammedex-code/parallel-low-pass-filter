@@ -202,6 +202,11 @@ int main(int argc, char** argv) {
 
 ## 4. M2: sequential
 
+**Status: done and merged** ([PR #7](https://github.com/youssefmohammedex-code/parallel-low-pass-filter/pull/7)).
+The code is in [`sequential/main.cpp`](../sequential/main.cpp), and the test images are in `images/input/`.
+It matches an independent reference blur exactly on all 10 test images for k = 1, 3, 7 and 15, and
+rejects bad arguments, missing files and unwritable outputs with exit code 1.
+
 Your version is the reference that the others are compared against, and it's the shortest.
 
 - Start from the shared part above.
