@@ -64,6 +64,41 @@ def reference(arr, k, border):
     return acc / (k * k)
 
 
+def error_summary(text, max_lines=4):
+    """The last few meaningful lines of a program's output, for a FAIL message.
+
+    Drops NUL and other control characters (MPI launchers sometimes print them)
+    and lines that are only decoration, such as rows of dashes.
+    """
+    text = "".join(ch for ch in text if ch in "\n\t" or ch >= " ")
+    lines = [ln.strip() for ln in text.splitlines()]
+    lines = [ln for ln in lines if ln and any(ch.isalnum() for ch in ln)]
+    if not lines:
+        return ""
+    return ":\n        " + "\n        ".join(lines[-max_lines:])
+
+
+def mpi_launcher_args(mpiexec):
+    """Extra mpiexec arguments so tests can start more processes than CPU cores.
+
+    Open MPI refuses to start more processes than *physical* cores unless told
+    to oversubscribe. GitHub's runner has only 2 physical cores, so -n 3 and
+    -n 4 would fail. MS-MPI (Windows) allows it already and doesn't know the flag.
+
+    Open MPI 4 prints "mpiexec (Open MPI) 4.x" for --version. Open MPI 5 is
+    launched through PRRTE, and Ubuntu's package can't even print its version
+    (it complains it can't open a "prte" help file), so look for those names too.
+    """
+    try:
+        v = subprocess.run([mpiexec, "--version"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    text = (v.stdout + v.stderr).lower()
+    if any(name in text for name in ("open mpi", "openrte", "prrte", "prte", "pmix")):
+        return ["--oversubscribe"]
+    return []
+
+
 def run(cmd, out_path, timeout):
     if os.path.exists(out_path):
         os.remove(out_path)
@@ -72,8 +107,7 @@ def run(cmd, out_path, timeout):
     except subprocess.TimeoutExpired:
         return None, f"timed out after {timeout}s"
     if p.returncode != 0:
-        msg = (p.stderr or p.stdout).strip().splitlines()
-        return None, f"exit code {p.returncode}" + (f": {msg[-1]}" if msg else "")
+        return None, f"exit code {p.returncode}" + error_summary(p.stderr + "\n" + p.stdout)
     if not os.path.isfile(out_path):
         return None, "no output image written"
     try:
@@ -104,11 +138,10 @@ def main():
         print("SKIP  lpf_sequential is not built yet, so there is nothing to test.")
         return 0
 
-    mpiexec, mpi_extra = shutil.which(a.mpiexec), []
-    if mpi and mpiexec:
-        ver = subprocess.run([mpiexec, "--version"], capture_output=True, text=True)
-        if "Open MPI" in ver.stdout + ver.stderr:
-            mpi_extra = ["--oversubscribe"]  # allow more processes than CI cores
+    mpiexec = shutil.which(a.mpiexec)
+    mpi_extra = mpi_launcher_args(mpiexec) if (mpi and mpiexec) else []
+    if mpi_extra:
+        print("INFO  Open MPI detected: running MPI tests with " + " ".join(mpi_extra))
 
     fails, passes, borders = [], 0, set()
 
