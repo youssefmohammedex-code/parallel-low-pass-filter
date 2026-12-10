@@ -93,11 +93,19 @@ int main(int argc, char** argv) {
     // A rank asks only its direct neighbours for halo rows, so every block
     // must have at least r rows. The smallest block has `base` rows.
     if (P > 1 && base < r) {
-        if (rank == 0)
+        if (rank == 0) {
+            // The most processes that still give every block at least r rows.
+            // If even 2 is too many, the image can only be done by 1 process.
+            const int max_procs = height / r;
             std::fprintf(stderr,
-                         "error: %d processes on a %d-row image gives blocks of %d row(s), but a %dx%d kernel "
-                         "needs at least %d rows per block. Use at most %d processes for this kernel size.\n",
-                         P, height, base, k, k, r, height / r);
+                         "error: %d processes on a %d-row image gives blocks of %d row%s, but a %dx%d kernel "
+                         "needs at least %d row%s per block. ",
+                         P, height, base, base == 1 ? "" : "s", k, k, r, r == 1 ? "" : "s");
+            if (max_procs >= 2)
+                std::fprintf(stderr, "Use at most %d processes for this kernel size.\n", max_procs);
+            else
+                std::fprintf(stderr, "The image is too short to split for this kernel size: run it with 1 process.\n");
+        }
         return finish(1);
     }
 
