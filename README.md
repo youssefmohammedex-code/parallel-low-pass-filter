@@ -47,7 +47,7 @@ Details: [section 3 of the shared code guide](docs/SHARED_CODE_GUIDE.md#the-bonu
 | Sequential version | M2 | Done. CI now compares OpenMP and MPI against it on every pull request. |
 | Test images (`images/input/`) | M2 | Done: 10 images from 3×3 to 4K, gray, RGB and RGBA |
 | MPI version | M4 | Done, and checked against the sequential version in CI |
-| OpenMP version | M3 | Not merged yet. Merge `main` into your branch first, so CI uses the current tests. |
+| OpenMP version | M3 | Done, and checked against the sequential version in CI. Row chunks with `parallel for`; schedule (static/dynamic/guided) selectable at run time. |
 | Benchmarks and report | M5 | Not merged yet. Can start now: every program prints `time_ms`, and the images are ready. |
 
 ## Folders
