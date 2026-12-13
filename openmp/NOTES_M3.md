@@ -1,0 +1,90 @@
+# Member 3 (OpenMP) — results and report notes
+
+Scratch notes for the report. Not part of the build. Delete or move into the
+final report as you like.
+
+## Machine
+
+8 physical cores, 12 logical processors (hyperthreading). Release build,
+gcc/MinGW with `-fopenmp` (OpenMP 4.5). Image: `images/input/4k_color.png`
+(3840×2160 RGB). Only the blur is timed (`time_ms`), not file I/O.
+
+## How the work is split
+
+- The image lives in shared memory, so every thread can read any input row.
+- `#pragma omp parallel for` hands out chunks of 16 output rows. Each chunk is
+  one `blur_rows` call on rows `[a, b)` of the **whole** image, so the rows just
+  above and below a chunk are real pixels and the chunk edges come out correct
+  with no extra work.
+- One `blur_rows` call per chunk, not per row: each call allocates a small array
+  of k row pointers, so per-row calls would add overhead.
+- No locks or `critical`: threads write different output rows and only read the
+  input.
+- k is read from the command line and passed straight to `blur_rows`; nothing
+  about 3/9/1/9 is hard-coded.
+
+## Timings (average time_ms, lower is better)
+
+### k = 3 (average of 5 runs)
+
+| threads | static | dynamic | guided | speedup (best) |
+|--------:|-------:|--------:|-------:|---------------:|
+| 1  | 204.0 | 171.7 | 177.6 | 0.99 |
+| 2  |  83.9 |  78.3 |  83.1 | 2.17 |
+| 4  |  64.4 |  46.3 |  42.7 | 3.97 |
+| 8  |  48.3 |  39.2 |  34.0 | 4.99 |
+| 16 |  31.4 |  32.4 |  32.5 | 5.40 |
+
+### k = 15 (average of 3 runs)
+
+| threads | static | dynamic | guided | speedup (best) |
+|--------:|-------:|--------:|-------:|---------------:|
+| 1  | 2796.3 | 2875.7 | 2891.8 | 1.04 |
+| 2  | 1218.5 | 1214.9 | 1201.5 | 2.41 |
+| 4  |  670.6 |  606.3 |  598.8 | 4.84 |
+| 8  |  505.7 |  481.8 |  480.3 | 6.04 |
+| 16 |  442.9 |  422.7 |  459.1 | 6.86 |
+
+(Speedup is baseline 1-thread time ÷ the best schedule at that thread count.)
+
+## Which schedule is fastest, and why
+
+- **No schedule wins by much.** The blur does nearly identical work on every
+  row, so the load is already balanced. With an even workload, `static`'s
+  advantage (no runtime bookkeeping) and `dynamic`/`guided`'s advantage
+  (balancing uneven threads) mostly cancel out.
+- **`dynamic` and `guided` edge ahead in the middle of the range** (4–8 threads),
+  by roughly 10–25%. The likely cause is not the blur itself but the other
+  things sharing the machine: the OS and background work make some threads
+  finish their static share late, and dynamic/guided let idle threads pick up
+  the slack.
+- **At 16 threads they converge**, because the machine only has 8 physical
+  cores. Past that we are oversubscribing, so the schedule matters less than
+  the fact that threads are now competing for cores and memory bandwidth.
+- **Recommendation:** use `guided` (or `dynamic`). It is never meaningfully
+  slower than `static` here and is a little faster at the useful thread counts.
+  The program defaults to `static` only so the plain CI command line works; pass
+  `guided` as the 5th argument for best results.
+
+## Scaling
+
+- Speedup keeps climbing up to 8 threads (the physical core count), then nearly
+  flattens from 8 to 16 — exactly what you expect once you pass the core count.
+- **Bigger k scales better.** At k=15, 8 threads reach 6.04× vs 4.99× at k=3.
+  A larger kernel does k² more arithmetic per pixel while the memory traffic per
+  pixel barely changes, so the work is more compute-bound and threads spend less
+  time waiting on memory. Good point for the conclusion: the blur becomes more
+  parallel-friendly as the kernel grows.
+- Efficiency (speedup ÷ threads) at 8 threads: k=3 → 0.62, k=15 → 0.76. The
+  drop below 1.0 is memory bandwidth and the serial parts (loop setup, the
+  single-threaded allocation of `out`).
+
+## How to reproduce
+
+```
+cmake --build build --config Release
+.\build\bin\lpf_openmp.exe images\input\4k_color.png out.png 15 8 guided
+```
+
+Arguments: `<input> <output> <odd kernel size> <threads> [schedule]`.
+Schedule is optional (static | dynamic | guided), default static.
