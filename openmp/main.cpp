@@ -38,17 +38,11 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // Optional 5th argument picks the OpenMP schedule so we can compare them.
-    // schedule(runtime) in the loop below reads whichever one we set here, so
-    // one loop covers all three with no code duplication.
+    // Optional 5th argument picks the OpenMP schedule so M5 can compare them.
     const char* schedule = (argc == 6) ? argv[5] : "static";
-    if (std::strcmp(schedule, "static") == 0) {
-        omp_set_schedule(omp_sched_static, 0);
-    } else if (std::strcmp(schedule, "dynamic") == 0) {
-        omp_set_schedule(omp_sched_dynamic, 0);
-    } else if (std::strcmp(schedule, "guided") == 0) {
-        omp_set_schedule(omp_sched_guided, 0);
-    } else {
+    if (std::strcmp(schedule, "static") != 0 &&
+        std::strcmp(schedule, "dynamic") != 0 &&
+        std::strcmp(schedule, "guided") != 0) {
         std::fprintf(stderr, "error: schedule must be static, dynamic or guided\n");
         return 1;
     }
@@ -69,22 +63,38 @@ int main(int argc, char** argv) {
 
     omp_set_num_threads(threads);
 
-    // Blur the image in chunks of 16 rows, one blur_rows() call per chunk.
-    // Per chunk, not per row, because each call allocates a small array of row
-    // pointers; 16 rows amortises that while still giving dynamic/guided enough
-    // chunks to balance. The loop runs over chunk starts 0, 16, 32, ... and
-    // OpenMP hands the iterations to the threads using the schedule set above.
+    // We blur the image in chunks of CHUNK rows. One blur_rows() call per
+    // chunk, not per row, because each call allocates a small array of row
+    // pointers. 16 rows is a good balance: enough work to amortise that cost,
+    // small enough that dynamic/guided can still balance uneven threads.
     const int CHUNK = 16;
 
     // ---- Blur (timed) --------------------------------------------------
     Timer t;
-#pragma omp parallel for schedule(runtime)
-    for (int a = 0; a < height; a += CHUNK) {
-        int b = a + CHUNK;
-        if (b > height) b = height;
-        blur_rows(in.data.data(), width, height, channels, k, a, b,
-                  out.data.data() + static_cast<std::size_t>(a) * row_bytes);
+
+    // The loop runs over chunk starts: 0, CHUNK, 2*CHUNK, ... Each iteration
+    // blurs rows [a, b) of the whole image. Choosing the schedule at runtime
+    // needs three near-identical loops; the body is the same in all of them.
+#define BLUR_CHUNK                                                             \
+    for (int a = 0; a < height; a += CHUNK) {                                  \
+        int b = a + CHUNK;                                                     \
+        if (b > height) b = height;                                            \
+        blur_rows(in.data.data(), width, height, channels, k, a, b,            \
+                  out.data.data() + static_cast<std::size_t>(a) * row_bytes);  \
     }
+
+    if (std::strcmp(schedule, "static") == 0) {
+#pragma omp parallel for schedule(static)
+        BLUR_CHUNK
+    } else if (std::strcmp(schedule, "dynamic") == 0) {
+#pragma omp parallel for schedule(dynamic)
+        BLUR_CHUNK
+    } else {  // guided
+#pragma omp parallel for schedule(guided)
+        BLUR_CHUNK
+    }
+#undef BLUR_CHUNK
+
     double ms = t.elapsed_ms();
 
     // ---- Save and report ----------------------------------------------

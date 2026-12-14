@@ -29,27 +29,27 @@ gcc/MinGW with `-fopenmp` (OpenMP 4.5). Image: `images/input/4k_color.png`
 
 | threads | static | dynamic | guided | speedup (best) |
 |--------:|-------:|--------:|-------:|---------------:|
-| 1  | 204.0 | 171.7 | 177.6 | 0.99 |
-| 2  |  83.9 |  78.3 |  83.1 | 2.17 |
-| 4  |  64.4 |  46.3 |  42.7 | 3.97 |
-| 8  |  48.3 |  39.2 |  34.0 | 4.99 |
-| 16 |  31.4 |  32.4 |  32.5 | 5.40 |
+| 1  | 204.0 | 171.7 | 177.6 | 1.00 |
+| 2  |  83.9 |  78.3 |  83.1 | 2.19 |
+| 4  |  64.4 |  46.3 |  42.7 | 4.02 |
+| 8  |  48.3 |  39.2 |  34.0 | 5.05 |
+| 16 |  31.4 |  32.4 |  32.5 | 5.47 |
 
 ### k = 15 (average of 3 runs)
 
 | threads | static | dynamic | guided | speedup (best) |
 |--------:|-------:|--------:|-------:|---------------:|
-| 1  | 2796.3 | 2875.7 | 2891.8 | 1.04 |
-| 2  | 1218.5 | 1214.9 | 1201.5 | 2.41 |
-| 4  |  670.6 |  606.3 |  598.8 | 4.84 |
-| 8  |  505.7 |  481.8 |  480.3 | 6.04 |
-| 16 |  442.9 |  422.7 |  459.1 | 6.86 |
+| 1  | 2796.3 | 2875.7 | 2891.8 | 1.00 |
+| 2  | 1218.5 | 1214.9 | 1201.5 | 2.33 |
+| 4  |  670.6 |  606.3 |  598.8 | 4.67 |
+| 8  |  505.7 |  481.8 |  480.3 | 5.82 |
+| 16 |  442.9 |  422.7 |  459.1 | 6.62 |
 
-(Speedup is the single-threaded time — one thread of the same OpenMP binary
-with the static schedule, about 170 ms for k=3 and 2800 ms for k=15 on this
-machine — ÷ the best schedule at that thread count. It is self-relative, not
-against the separate sequential program; M5 should re-anchor to the sequential
-time for the combined report.)
+(Speedup is this table's own 1-thread time — the fastest schedule at 1 thread,
+171.7 ms for k=3 and 2796.3 ms for k=15 — ÷ the best schedule at that thread
+count, so text and numbers match. It is self-relative, not against the separate
+sequential program; M5 should re-anchor to the sequential time for the combined
+report.)
 
 ## Which schedule is fastest, and why
 
@@ -74,12 +74,13 @@ time for the combined report.)
 
 - Speedup keeps climbing up to 8 threads (the physical core count), then nearly
   flattens from 8 to 16 — exactly what you expect once you pass the core count.
-- **Bigger k scales better.** At k=15, 8 threads reach 6.04× vs 4.99× at k=3.
-  A larger kernel does k² more arithmetic per pixel while the memory traffic per
+- **Bigger k scales better.** At k=15, 8 threads reach 5.82× vs 5.05× at k=3.
+  A larger kernel does 25× the arithmetic per pixel (k=15: 225 values vs k=3: 9)
+  while the memory traffic per
   pixel barely changes, so the work is more compute-bound and threads spend less
   time waiting on memory. Good point for the conclusion: the blur becomes more
   parallel-friendly as the kernel grows.
-- Efficiency (speedup ÷ threads) at 8 threads: k=3 → 0.62, k=15 → 0.76. The
+- Efficiency (speedup ÷ threads) at 8 threads: k=3 → 0.63, k=15 → 0.73. The
   drop below 1.0 is shared memory bandwidth, starting the threads and waiting
   for the slowest one at the end of the loop, and a lower clock speed when all
   cores are busy. Allocating `out` is NOT a cause: it happens before the timer
