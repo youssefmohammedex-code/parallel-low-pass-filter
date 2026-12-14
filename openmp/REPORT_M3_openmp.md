@@ -32,8 +32,8 @@ could be compared on the same binary.
 All three schedules were measured on a 4K RGB image (3840×2160) on a machine
 with 8 physical cores and 12 logical processors, in Release mode, timing only
 the blur. The table below gives the average time in milliseconds; the speedup
-column is the single-thread time divided by the fastest schedule at that thread
-count.
+column is the sequential version's time (about 170 ms for k = 3 and 2900 ms for
+k = 15 on this machine) divided by the fastest schedule at that thread count.
 
 **Kernel size k = 3 (average of 5 runs):**
 
@@ -73,15 +73,19 @@ matters.
 Speedup rises steadily up to 8 threads, the physical core count, and then nearly
 flattens from 8 to 16 threads, which is the expected behaviour once the thread
 count passes the number of real cores. Parallel efficiency (speedup divided by
-threads) at 8 threads is 0.62 for k = 3 and 0.76 for k = 15; the shortfall below
-1.0 comes from memory bandwidth limits and the small serial parts, such as the
-single-threaded allocation of the output buffer.
+threads) at 8 threads is 0.62 for k = 3 and 0.76 for k = 15. The shortfall below
+1.0 comes from the memory bandwidth that all threads share, the cost of starting
+the threads and waiting for the slowest one at the end of the loop, and the
+processor running at a lower clock speed when all cores are busy than when only
+one is. (The output buffer is allocated before the timer starts, so it is not
+part of the measured time.)
 
 The most interesting result is that a larger kernel scales better: at 8 threads
-the speedup is 6.04× for k = 15 versus 4.99× for k = 3. A larger kernel does k²
-more arithmetic per output pixel while the amount of data read from memory per
-pixel barely changes, so the work becomes more compute-bound and the threads
-spend less of their time waiting on memory. In other words, the blur becomes a
+the speedup is 6.04× for k = 15 versus 4.99× for k = 3. Every output pixel
+averages k² input values, so k = 15 does 25 times the arithmetic of k = 3 (225
+values against 9), while the amount of data read from memory per pixel barely
+changes. The work becomes more compute-bound and the threads spend less of
+their time waiting on memory. In other words, the blur becomes a
 better fit for parallel hardware as the kernel grows, which is the same effect
 seen in the MPI version where more computation per pixel offsets a fixed
 communication cost.
