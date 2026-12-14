@@ -45,8 +45,11 @@ gcc/MinGW with `-fopenmp` (OpenMP 4.5). Image: `images/input/4k_color.png`
 | 8  |  505.7 |  481.8 |  480.3 | 6.04 |
 | 16 |  442.9 |  422.7 |  459.1 | 6.86 |
 
-(Speedup is the sequential version's time — about 170 ms for k=3 and 2900 ms
-for k=15 on this machine — ÷ the best schedule at that thread count.)
+(Speedup is the single-threaded time — one thread of the same OpenMP binary
+with the static schedule, about 170 ms for k=3 and 2800 ms for k=15 on this
+machine — ÷ the best schedule at that thread count. It is self-relative, not
+against the separate sequential program; M5 should re-anchor to the sequential
+time for the combined report.)
 
 ## Which schedule is fastest, and why
 

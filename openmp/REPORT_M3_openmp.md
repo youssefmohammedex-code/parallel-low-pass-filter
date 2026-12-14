@@ -32,8 +32,11 @@ could be compared on the same binary.
 All three schedules were measured on a 4K RGB image (3840×2160) on a machine
 with 8 physical cores and 12 logical processors, in Release mode, timing only
 the blur. The table below gives the average time in milliseconds; the speedup
-column is the sequential version's time (about 170 ms for k = 3 and 2900 ms for
-k = 15 on this machine) divided by the fastest schedule at that thread count.
+column is the single-threaded time (one thread of the same OpenMP binary with
+the static schedule, about 170 ms for k = 3 and 2800 ms for k = 15 on this
+machine) divided by the fastest schedule at that thread count. This is a
+self-relative speedup against one thread, not against the separate sequential
+program; see the note at the end.
 
 **Kernel size k = 3 (average of 5 runs):**
 
@@ -89,3 +92,15 @@ their time waiting on memory. In other words, the blur becomes a
 better fit for parallel hardware as the kernel grows, which is the same effect
 seen in the MPI version where more computation per pixel offsets a fixed
 communication cost.
+
+## Note for the combined report (baseline)
+
+The speedups above are **self-relative**: parallel time at 1 thread divided by
+parallel time at N threads, using the same OpenMP binary. The MPI report, by
+contrast, measures speedup against the separate sequential program. For the
+final combined report the two should use the **same** baseline — the sequential
+program's time — so sequential, OpenMP and MPI are directly comparable. That
+needs all three versions timed on one machine under the same conditions (which
+is M5's benchmarking job), so these OpenMP numbers are not re-anchored here.
+Re-anchoring would change only the single-thread speedup column slightly; the
+shape of the curve and every conclusion stay the same.
