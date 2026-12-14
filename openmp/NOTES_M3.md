@@ -45,7 +45,8 @@ gcc/MinGW with `-fopenmp` (OpenMP 4.5). Image: `images/input/4k_color.png`
 | 8  |  505.7 |  481.8 |  480.3 | 6.04 |
 | 16 |  442.9 |  422.7 |  459.1 | 6.86 |
 
-(Speedup is baseline 1-thread time ÷ the best schedule at that thread count.)
+(Speedup is the sequential version's time — about 170 ms for k=3 and 2900 ms
+for k=15 on this machine — ÷ the best schedule at that thread count.)
 
 ## Which schedule is fastest, and why
 
@@ -76,14 +77,22 @@ gcc/MinGW with `-fopenmp` (OpenMP 4.5). Image: `images/input/4k_color.png`
   time waiting on memory. Good point for the conclusion: the blur becomes more
   parallel-friendly as the kernel grows.
 - Efficiency (speedup ÷ threads) at 8 threads: k=3 → 0.62, k=15 → 0.76. The
-  drop below 1.0 is memory bandwidth and the serial parts (loop setup, the
-  single-threaded allocation of `out`).
+  drop below 1.0 is shared memory bandwidth, starting the threads and waiting
+  for the slowest one at the end of the loop, and a lower clock speed when all
+  cores are busy. Allocating `out` is NOT a cause: it happens before the timer
+  starts.
 
 ## How to reproduce
 
 ```
 cmake --build build --config Release
-.\build\bin\lpf_openmp.exe images\input\4k_color.png out.png 15 8 guided
+.\build\bin\Release\lpf_openmp.exe images\input\4k_color.png out.png 15 8 guided
+```
+
+(With MinGW/Ninja the program is in `build\bin\`; with Visual Studio's CMake
+build it is in `build\bin\Release\` or `out\build\x64-Release\bin\`.)
+
+```
 ```
 
 Arguments: `<input> <output> <odd kernel size> <threads> [schedule]`.
