@@ -48,7 +48,29 @@ Details: [section 3 of the shared code guide](docs/SHARED_CODE_GUIDE.md#the-bonu
 | Test images (`images/input/`) | M2 | Done: 10 images from 3×3 to 4K, gray, RGB and RGBA |
 | MPI version | M4 | Done, and checked against the sequential version in CI |
 | OpenMP version | M3 | Done, and checked against the sequential version in CI. Row chunks with `parallel for`; schedule (static/dynamic/guided) selectable at run time. |
-| Benchmarks and report | M5 | Not merged yet. Can start now: every program prints `time_ms`, and the images are ready. |
+| Benchmarks and report | M5 | Scripts done: benchmark all three versions, Excel workbook with charts, report figures, report generator. Final timing run on one laptop still to do (see below). |
+
+## Benchmarks and report (M5)
+
+Needs Python with `numpy pillow openpyxl matplotlib python-docx`
+(`pip install numpy pillow openpyxl matplotlib python-docx`). Run from the project folder, after a Release build,
+on **one** computer, plugged in, in Best performance mode, with other programs closed:
+
+```
+python benchmarks/run_benchmarks.py --bin-dir build/bin/Release --runs 5 --schedules static,dynamic,guided
+python benchmarks/make_excel.py          # benchmarks/results/results.xlsx (tables + charts)
+python benchmarks/make_charts.py         # report/figures/*.png
+python report/make_screenshots.py --bin-dir build/bin/Release   # report/screenshots/*.png
+python report/make_report.py --bin-dir build/bin/Release        # report/REPORT.docx and REPORT.md
+```
+
+With Visual Studio the programs are in `out/build/x64-Release/bin` instead. `run_benchmarks.py --quick` is a
+one-minute dry run. The benchmark checks every parallel output against the sequential one before timing it.
+
+Every number in the report is read from `benchmarks/results/summary.csv`, so the report, the workbook and the
+charts always agree. To change a version's description, edit `report/sections/sequential.md`, `openmp.md` or
+`mpi.md` (each implementer owns theirs), and put the team's names in `report/sections/title.txt`. Then rerun
+`make_report.py`.
 
 ## Folders
 

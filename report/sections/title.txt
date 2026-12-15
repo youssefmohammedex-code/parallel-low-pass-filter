@@ -1,0 +1,10 @@
+# Title page. One "key: value" per line. Lines starting with # are ignored.
+title: Parallel Low Pass Filter (Blurring)
+subtitle: Sequential, OpenMP and MPI implementations
+course: High Performance Computing, Fall 2026, Project #1
+member1: Member 1 name (ID): shared code and integration
+member2: Member 2 name (ID): sequential version and test images
+member3: Member 3 name (ID): OpenMP version
+member4: Member 4 name (ID): MPI version
+member5: Member 5 name (ID): benchmarks and report
+date: December 2026
