@@ -211,10 +211,16 @@ def main():
                 base = dict(image=name, width=w, height=h, channels=c, pixels=w * h, k=k,
                             version=version, workers=n, schedule=sched)
 
+                if version == "mpi" and n > 1 and h // n < k // 2:
+                    reason = "skipped: MPI row blocks are smaller than the halo"
+                    print(f"{label}: {reason}", flush=True)
+                    summary.append(dict(base, status=reason))
+                    continue
+
                 # Warm-up run, then check its output against the sequential one.
                 _, err = run_once(cmd, a.timeout)
                 if err:
-                    print(f"{label}: skipped ({err})", flush=True)
+                    print(f"{label}: warm-up failed ({err})", flush=True)
                     summary.append(dict(base, status=err))
                     continue
                 diff = 0

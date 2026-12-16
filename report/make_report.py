@@ -403,7 +403,11 @@ def build(R, a):
 
     # ---------------------------------------------------------------- 7
     doc.h1("7. Testing and correctness")
-    checked = [r for r in R.ok if r["version"] != "sequential"]
+    parallel_rows = [r for r in R.rows if r["version"] != "sequential"]
+    matched = sum(r["status"] == "ok" for r in parallel_rows)
+    mismatched = sum(r["status"].startswith("wrong output:") for r in parallel_rows)
+    skipped = sum(r["status"].startswith("skipped:") for r in parallel_rows)
+    failed = len(parallel_rows) - matched - mismatched - skipped
     doc.p("A parallel result only counts if it matches the sequential output exactly. We checked this in "
           "three ways:")
     doc.bullets([
@@ -415,12 +419,12 @@ def build(R, a):
         "**A compare tool** (`tools/compare_images.py`) that counts the pixels that differ between two "
         "output images.",
         f"**Inside the benchmarks.** Before timing a setting, the benchmark script compared its output with "
-        f"the sequential output. All {len(checked)} parallel settings that ran gave "
-        f"{'0 differing pixels' if not R.wrong_outputs() else 'the results listed in the workbook'}.",
+        f"the sequential output. Of {len(parallel_rows)} recorded parallel settings, {matched} matched "
+        f"and completed timing, {mismatched} produced mismatched outputs, {skipped} were skipped, "
+        f"and {failed} failed to run or complete timing.",
     ])
     doc.p("The MPI version also refuses to run when there are more processes than the image can be split "
-          "into (each block needs at least k/2 rows), instead of producing wrong pixels. This only happens "
-          "on the 3×3 test image.")
+          "into. Each block needs at least k/2 rows for the halo exchange.")
 
     # ---------------------------------------------------------------- 8
     doc.h1("8. Input and output images")
@@ -675,18 +679,19 @@ def build(R, a):
     doc.h1("12. Conclusion")
     concl = [
         "We built a box-blur low-pass filter three ways: sequential, OpenMP and MPI. All three share one "
-        "filtering function with border replication and exact integer arithmetic, and the parallel outputs "
-        "are identical to the sequential output, pixel for pixel, for every image, kernel size, thread count "
-        "and process count we tried. The bonus works: the kernel size is chosen at run time and every version "
-        "supports any odd size.",
-        f"On the largest image both parallel versions gave a large speedup: up to {x(bo)} with OpenMP and "
-        f"{x(bm)} with MPI for k = {k_hi}. The speedup is below the number of workers, and it levels off once "
-        "the workers outnumber the physical cores, because they share memory bandwidth and cores.",
-        "The most important lesson is that parallelism only pays when each worker has enough work. The cost of "
-        "starting workers and moving data is roughly fixed, so a larger kernel or a larger image gives a better "
-        "speedup, while a small image with a small kernel can run slower in parallel than sequentially, "
-        "especially with MPI, where the image must be sent to every process and collected again.",
+        "filtering function with border replication and exact integer arithmetic. Each version accepts "
+        "an odd kernel size at run time.",
+        f"{matched} recorded parallel settings matched the sequential output pixel for pixel and completed "
+        f"timing. See Section 7 for mismatches, skips, and other failures.",
     ]
+    best = []
+    if bo is not None:
+        best.append(f"OpenMP reached {x(bo)} with {bo_w} threads")
+    if bm is not None:
+        best.append(f"MPI reached {x(bm)} with {bm_w} processes")
+    if best:
+        concl.append(f"For {img} at k = {k_hi}, the best measured speedups were as follows. "
+                     + ". ".join(best) + ".")
     for t in concl:
         doc.p(t)
 
