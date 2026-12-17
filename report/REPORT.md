@@ -53,7 +53,7 @@ The 3×3 test image below was blurred by our sequential program with k = 3. Take
 
 ## 3. Shared design
 
-Member 1 wrote the code that all three versions share, in the `common/` folder. Sharing it means the versions differ only in how they split the work:
+The code that all three versions share is in the `common/` folder. Sharing it means the versions differ only in how they split the work:
 
 - `image_io`: loads and saves images with the stb_image library. This is the only library we use, and only for reading and writing files, as the course allows. Everything else is our own code.
 - `blur_rows(in, width, rows, channels, k, row_begin, row_end, out)`: computes any range of output rows. It is the only place where the filter is computed.
@@ -129,7 +129,7 @@ The MPI version also refuses to run when there are more processes than the image
 
 ## 9. Experimental setup
 
-All timings were taken on one computer, so the three versions are measured under the same conditions: AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD, 16 logical CPUs, Windows 11, Release build. Each setting was run once to warm up (not timed) and then 5 times; the tables show the average. Only the filtering and the data movement are timed.
+All timings were taken on one computer, so the three versions are measured under the same conditions: AMD Ryzen 7 PRO 4750U laptop processor (8 cores), 16 logical CPUs, Windows 11, Release build. Each setting was run once to warm up (not timed) and then 5 times; the tables show the average. Only the filtering and the data movement are timed.
 
 The computer is a laptop, so the timings vary from run to run, mostly with 2 to 8 workers, where other work on the laptop and its cooling compete with the measurement. About one parallel setting in six varied by more than 30% between its fastest and slowest run, and in a few a single run was several times slower than the others, so some averages are out of line with their neighbours (for example, a 2-thread time that is barely faster than 1 thread). The minimum and maximum of every setting are in the workbook. The largest image was measured again after letting the laptop cool down, because the first measurement of it, at the end of a 25-minute run, was much slower and less consistent, most likely because the laptop had heated up. The main trends described below show up across the images and kernel sizes; single values should be read with this variation in mind.
 
@@ -204,7 +204,7 @@ With 8 workers, OpenMP is 5.25× faster than the sequential version for k = 3 an
 
 Speedup grows quickly at first and then levels off: going from 8 to 16 threads only took OpenMP (k = 15) from 6.29× to 6.84×, although the number of threads doubled.
 
-Efficiency falls as workers are added, for three reasons. All workers share the same memory bandwidth. The processor runs at a lower clock speed when all its cores are busy. And once there are more workers than cores, they have to take turns on the same cores (through hyperthreading on processors that have it), so adding workers adds no new computing power. Some processors, such as Apple's M-series chips, also mix fast and slower cores, so the last workers added run on the slower ones.
+Efficiency falls as workers are added, for three reasons. All workers share the same memory bandwidth. The processor runs at a lower clock speed when all its cores are busy. And once there are more workers than cores, they have to take turns on the same cores (through hyperthreading on processors that have it), so adding workers adds no new computing power.
 
 With a single worker the parallel versions should take the same time as the sequential one, and the difference shows their overhead. For k = 15, MPI with one process took 3,176 ms and OpenMP with one thread 2,712 ms, against 2,727 ms for the sequential version. MPI was 16% slower here. Copying the data in and out took only 7.77 ms; the rest of the difference is in the blur itself, which took 3,168 ms in the MPI program although it calls the same function on the same pixels. We did not find the cause. It did not go away after rebuilding the MPI program, running it without mpiexec, or switching to the Best performance power mode. Because of it, the MPI speedups in this report are probably lower than they would be without this slowdown.
 
@@ -246,7 +246,7 @@ Both versions speed up more with a bigger kernel. With 8 workers MPI goes from 3
 
 *Figure 10. Speedup by image size, 8 workers. Below the dotted line the parallel version is slower than the sequential one.*
 
-Parallelism does not always pay off. On the smallest image (256×256 gray) with k = 3 the whole sequential blur takes only 0.49 ms. With 8 processes MPI was slower than the sequential version on 256×256 gray, 256×256 RGB at k = 3: sending the image to the processes and collecting it again costs more than the blur saves. OpenMP was also slower on 256×256 gray, because starting and synchronising the threads costs more than such a small blur. As the image grows, each worker gets more rows to compute for the same fixed start-up cost, and the speedup rises: MPI reaches 3.22× on 3840×2160 RGB.
+Parallelism does not always pay off. On the smallest image (256×256 gray) with k = 3 the whole sequential blur takes only 0.49 ms. With 8 processes MPI was slower than the sequential version on 256×256 gray and 256×256 RGB at k = 3: sending the image to the processes and collecting it again costs more than the blur saves. OpenMP was also slower on 256×256 gray, because starting and synchronising the threads costs more than such a small blur. As the image grows, each worker gets more rows to compute for the same fixed start-up cost, and the speedup rises: MPI reaches 3.22× on 3840×2160 RGB.
 
 ### 10.4 Where the MPI time goes
 
@@ -309,11 +309,21 @@ The two models suit different machines. OpenMP is simpler to write (one directiv
 
 ## 12. Conclusion
 
-We built a box-blur low-pass filter three ways: sequential, OpenMP and MPI. All three share one filtering function with border replication and exact integer arithmetic. Each version accepts an odd kernel size at run time.
+We built a box-blur low-pass filter three ways: sequential, OpenMP and MPI. All three share one filtering function with border replication and exact integer arithmetic, so the only difference between them is how the work is shared out. For the bonus, the kernel size is read from the command line, and every version works with any odd size.
 
-589 recorded parallel settings matched the sequential output pixel for pixel and completed timing. See Section 7 for mismatches, skips, and other failures.
+Correctness came first: all 589 parallel settings that ran gave exactly the same pixels as the sequential version, and the 11 skipped ones were MPI runs with more processes than the image has rows to share out.
 
-For 4k_color.png at k = 15, the best measured speedups were as follows. OpenMP reached 6.84× with 16 threads. MPI reached 5.58× with 16 processes.
+Both parallel versions paid off on large work. On 4k_color.png with k = 15, OpenMP reached 6.84× with 16 threads and MPI reached 5.58× with 16 processes.
+
+What we learned:
+
+- **Parallelism pays when each worker has enough work.** Moving data and starting workers is a roughly fixed cost, so the more arithmetic there is to share, the better the speedup. With 8 workers, a 15×15 kernel gave 6.29× with OpenMP and 4.60× with MPI, against 5.25× and 3.22× for 3×3.
+- **Small jobs get slower in parallel.** On the 256×256 gray image with k = 3, the whole blur takes 0.49 ms, and MPI with 8 processes was slower than the sequential version (0.36×): sending the image out and back cost more than the blur it shared.
+- **Adding workers stops helping at the core count.** The laptop has 8 cores; going from 8 to 16 threads only took OpenMP from 6.29× to 6.84×, because the extra threads share cores and memory bandwidth instead of adding computing power.
+- **On one computer OpenMP is faster and simpler; MPI is the one that can grow.** OpenMP threads read the image straight from shared memory and needed one directive above a loop. MPI had to split the image, exchange halo rows and gather the result, and it pays for that copying, but it is the only one of the two that can spread the work over several computers, each with its own memory.
+- **Not everything was explained.** MPI with one process was 16% slower than the sequential version, inside the blur itself rather than in the communication (Section 10.1). We could not find the cause, so the MPI speedups here are probably somewhat lower than MPI can achieve.
+
+All timings come from one laptop, which limits them: run-to-run variation was noticeable (Section 9), and MPI could only use the cores of one machine. Running the MPI version on a real cluster, where each process has its own node, would be the natural next step.
 
 ## Appendix: reproducing the results
 
