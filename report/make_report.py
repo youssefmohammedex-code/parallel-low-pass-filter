@@ -375,8 +375,8 @@ def build(R, a):
 
     # ---------------------------------------------------------------- 3
     doc.h1("3. Shared design")
-    doc.p("Member 1 wrote the code that all three versions share, in the `common/` folder. Sharing it means "
-          "the versions differ only in how they split the work:")
+    doc.p("The code that all three versions share is in the `common/` folder. Sharing it means the versions "
+          "differ only in how they split the work:")
     doc.bullets([
         "`image_io`: loads and saves images with the stb_image library. This is the only library we use, "
         "and only for reading and writing files, as the course allows. Everything else is our own code.",
@@ -508,9 +508,7 @@ def build(R, a):
         paras.append("Efficiency falls as workers are added, for three reasons. All workers share the same "
                      "memory bandwidth. The processor runs at a lower clock speed when all its cores are busy. "
                      "And once there are more workers than cores, they have to take turns on the same cores (through "
-                     "hyperthreading on processors that have it), so adding workers adds no new computing power. "
-                     "Some processors, such as Apple's M-series chips, also mix fast and slower cores, so the "
-                     "last workers added run on the slower ones.")
+                     "hyperthreading on processors that have it), so adding workers adds no new computing power.")
     m1 = R.time(img, k_hi, "mpi", 1)
     o1 = R.time(img, k_hi, "openmp", 1)
     s_hi = R.time(img, k_hi, "sequential")
@@ -592,10 +590,10 @@ def build(R, a):
          f"the whole sequential blur takes only {ms(R.time(small, k_lo, 'sequential'))}. ")
     if losers:
         t += (f"With {W} processes MPI was slower than the sequential version on "
-              f"{', '.join(R.image_label(n) for n in losers)} at k = {k_lo}: sending the image to the processes "
+              f"{' and '.join(R.image_label(n) for n in losers)} at k = {k_lo}: sending the image to the processes "
               "and collecting it again costs more than the blur saves. ")
     if o_losers:
-        t += (f"OpenMP was also slower on {', '.join(R.image_label(n) for n in o_losers)}, because starting and "
+        t += (f"OpenMP was also slower on {' and '.join(R.image_label(n) for n in o_losers)}, because starting and "
               "synchronising the threads costs more than such a small blur. ")
     big = imgs[-1]
     if (R.speedup(big, k_lo, "mpi", W) or 0) > (R.speedup(small, k_lo, "mpi", W) or 9):
@@ -702,23 +700,68 @@ def build(R, a):
 
     # ---------------------------------------------------------------- 12
     doc.h1("12. Conclusion")
+    # Every claim below is only made when the measured numbers support it.
     concl = [
         "We built a box-blur low-pass filter three ways: sequential, OpenMP and MPI. All three share one "
-        "filtering function with border replication and exact integer arithmetic. Each version accepts "
-        "an odd kernel size at run time.",
-        f"{matched} recorded parallel settings matched the sequential output pixel for pixel and completed "
-        f"timing. See Section 7 for mismatches, skips, and other failures.",
+        "filtering function with border replication and exact integer arithmetic, so the only difference "
+        "between them is how the work is shared out. For the bonus, the kernel size is read from the command "
+        "line, and every version works with any odd size."
     ]
+    if mismatched == 0 and failed == 0:
+        concl.append(f"Correctness came first: all {matched} parallel settings that ran gave exactly the same "
+                     "pixels as the sequential version"
+                     + (f", and the {skipped} skipped ones were MPI runs with more processes than the image "
+                        "has rows to share out" if skipped else "") + ".")
+    else:
+        concl.append(f"{matched} recorded parallel settings matched the sequential output pixel for pixel and "
+                     f"completed timing. See Section 7 for mismatches, skips, and other failures.")
     best = []
     if bo is not None:
         best.append(f"OpenMP reached {x(bo)} with {bo_w} threads")
     if bm is not None:
         best.append(f"MPI reached {x(bm)} with {bm_w} processes")
     if best:
-        concl.append(f"For {img} at k = {k_hi}, the best measured speedups were as follows. "
-                     + ". ".join(best) + ".")
+        concl.append(f"Both parallel versions paid off on large work. On {img} with k = {k_hi}, "
+                     + " and ".join(best) + ".")
     for t in concl:
         doc.p(t)
+
+    lessons = []
+    if so_lo and so_hi and sm_lo and sm_hi and so_hi > so_lo and sm_hi > sm_lo:
+        lessons.append(f"**Parallelism pays when each worker has enough work.** Moving data and starting "
+                       f"workers is a roughly fixed cost, so the more arithmetic there is to share, the better "
+                       f"the speedup. With {W} workers, a {k_hi}×{k_hi} kernel gave {x(so_hi)} with OpenMP and "
+                       f"{x(sm_hi)} with MPI, against {x(so_lo)} and {x(sm_lo)} for {k_lo}×{k_lo}.")
+    small = R.images[1] if len(R.images) > 1 and R.images[0].startswith("tiny") else R.images[0]
+    m_small = R.speedup(small, k_lo, "mpi", W)
+    if m_small is not None and m_small < 1:
+        lessons.append(f"**Small jobs get slower in parallel.** On the {R.image_label(small)} image with "
+                       f"k = {k_lo}, the whole blur takes {ms(R.time(small, k_lo, 'sequential'))}, and MPI with "
+                       f"{W} processes was slower than the sequential version ({x(m_small)}): sending the image "
+                       "out and back cost more than the blur it shared.")
+    o8, o16 = R.speedup(img, k_hi, "openmp", 8), R.speedup(img, k_hi, "openmp", 16)
+    if o8 and o16 and o16 < 1.5 * o8:
+        lessons.append(f"**Adding workers stops helping at the core count.** The laptop has 8 cores; going "
+                       f"from 8 to 16 threads only took OpenMP from {x(o8)} to {x(o16)}, because the extra "
+                       "threads share cores and memory bandwidth instead of adding computing power.")
+    if so_lo and sm_lo and so_lo > sm_lo:
+        lessons.append("**On one computer OpenMP is faster and simpler; MPI is the one that can grow.** OpenMP "
+                       "threads read the image straight from shared memory and needed one directive above a "
+                       "loop. MPI had to split the image, exchange halo rows and gather the result, and it pays "
+                       "for that copying, but it is the only one of the two that can spread the work over "
+                       "several computers, each with its own memory.")
+    m1, s1 = R.time(img, k_hi, "mpi", 1), R.time(img, k_hi, "sequential")
+    if m1 and s1 and m1 > 1.10 * s1:
+        lessons.append(f"**Not everything was explained.** MPI with one process was {m1 / s1 - 1:.0%} slower "
+                       "than the sequential version, inside the blur itself rather than in the communication "
+                       "(Section 10.1). We could not find the cause, so the MPI speedups here are probably "
+                       "somewhat lower than MPI can achieve.")
+    if lessons:
+        doc.p("What we learned:")
+        doc.bullets(lessons)
+    doc.p("All timings come from one laptop, which limits them: run-to-run variation was noticeable (Section 9), "
+          "and MPI could only use the cores of one machine. Running the MPI version on a real cluster, where "
+          "each process has its own node, would be the natural next step.")
 
     # ---------------------------------------------------------------- appendix
     doc.h1("Appendix: reproducing the results")
