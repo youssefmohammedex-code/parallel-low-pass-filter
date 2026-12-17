@@ -34,3 +34,6 @@ images/output/*
 # OS
 Thumbs.db
 .DS_Store
+
+# Python
+__pycache__/

@@ -1,0 +1,24 @@
+> lpf_sequential.exe images/input\lena.png images\output\lena_k3.png 3
+time_ms 7.983
+
+> lpf_sequential.exe images/input\lena.png images\output\lena_k9.png 9
+time_ms 42.995
+
+> lpf_sequential.exe images/input\lena.png images\output\lena_k15.png 15
+time_ms 116.995
+
+> lpf_sequential.exe images/input\medium_gray.png images\output\medium_gray_k7.png 7
+time_ms 22.910
+
+> lpf_sequential.exe images/input\large_color.png images\output\large_color_k7.png 7
+time_ms 159.835
+
+> lpf_sequential.exe images/input\large_color.png images\output\large_color_seq.png 7
+time_ms 160.518
+
+> lpf_openmp.exe images/input\large_color.png images\output\large_color_omp.png 7 4
+time_ms 46.604
+
+> mpiexec.exe -n 4 lpf_mpi.exe images/input\large_color.png images\output\large_color_mpi.png 7
+time_ms 53.454
+breakdown_ms scatter=1.928 halo=0.024 blur=50.495 gather=2.329
