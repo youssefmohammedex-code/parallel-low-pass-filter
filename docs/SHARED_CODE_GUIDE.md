@@ -349,9 +349,12 @@ up to 154 processes.
 - **Error cases:** too many processes, even or invalid k, missing arguments, missing input file and
   unwritable output all exit with a message and don't hang.
 - CI runs `tests/run_tests.py` on every PR: 1–4 processes, k = 3, 5, 7, compared with the sequential
-  output once that's merged.
+  output.
 
 ### First timings (4K RGB image, k = 7, Release, one 16-thread laptop)
+
+These were quick early checks. The final measurements (5 runs per setting, all images and kernel sizes)
+are in the report, section 10, and in `benchmarks/results/results.xlsx`.
 
 | Processes | Total | Speedup | Scatter + gather | Blur (slowest rank) |
 |---|---|---|---|---|
@@ -363,11 +366,15 @@ up to 154 processes.
 
 The blur part keeps shrinking as processes are added, but scattering and gathering the image doesn't,
 so the speedup levels off. Above 8 processes, they also compete for the laptop's shared cores and
-memory bandwidth. M5 will redo these properly (3–5 runs each, real images) for the report.
+memory bandwidth.
 
 ---
 
 ## 7. M5: benchmarks and report
+
+**Done.** The final results are in `benchmarks/results/` and the final report is `report/REPORT.pdf`
+(also `REPORT.docx`, and `REPORT.md` to read on GitHub). How to rerun everything is in the README,
+under "Benchmarks and report". The notes below are what the benchmarks were designed around.
 
 - Every program prints `time_ms <number>` on success. Your script should read that line, not time
   the whole program, because loading and saving the PNG would swamp the result.

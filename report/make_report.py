@@ -13,9 +13,13 @@ Inputs:
                                                    each implementer's own description
                                                    (edit these, not this script)
 
+This file builds the report's content (build() below). report/make_final_report.py arranges and
+styles it, and running this script runs that one, so both commands give the same report.
+
 Outputs:
-    report/REPORT.docx   the report to submit (needs: pip install python-docx)
+    report/REPORT.docx   the final report (needs: pip install python-docx)
     report/REPORT.md     the same text in Markdown, for GitHub
+    report/REPORT.pdf    from report/export_pdf.ps1 (needs Microsoft Word)
 
 Usage:  python report/make_report.py [--image 4k_color.png] [--workers 8]
 """
@@ -772,11 +776,18 @@ def build(R, a):
              "python benchmarks/make_excel.py\n"
              "python benchmarks/make_charts.py\n"
              "python report/make_screenshots.py --bin-dir build/bin/Release\n"
-             "python report/make_report.py --bin-dir build/bin/Release")
+             "python report/make_report.py --bin-dir build/bin/Release\n"
+             "powershell -File report/export_pdf.ps1")
     return doc
 
 
 def main():
+    import make_final_report
+    make_final_report.main()
+
+
+def main_basic():
+    """The earlier plain layout of the report (REPORT.docx/REPORT.md in --out-dir)."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--results", default="benchmarks/results")
     ap.add_argument("--figures", default="report/figures")

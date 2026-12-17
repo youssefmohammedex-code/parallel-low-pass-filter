@@ -25,7 +25,7 @@ Contents:
 | **MS-MPI runtime** `msmpisetup.exe` | Microsoft's "Microsoft MPI" download page | Gives you `mpiexec`. Everyone needs it to run the MPI version. |
 | **MS-MPI SDK** `msmpisdk.msi` | Same page | Gives you `mpi.h` and the libraries. Needed to *build* the MPI version. Install both files. |
 | **Git** | git-scm.com | Visual Studio also has Git built in, but the standalone one is handy for the terminal. |
-| **Python 3** + `pip install numpy pillow` | python.org | Only for running the program tests locally (`tests/run_tests.py`). |
+| **Python 3** + `pip install numpy pillow` | python.org | For running the program tests locally (`tests/run_tests.py`). To rerun the benchmarks or rebuild the report, also `pip install openpyxl matplotlib python-docx` (see the README). |
 
 Check MS-MPI after installing: open a **new** terminal and run `mpiexec -help`. If it says "not recognized",
 sign out and back in, or restart, so Windows picks up the new path.
