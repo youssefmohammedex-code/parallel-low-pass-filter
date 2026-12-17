@@ -1,0 +1,12 @@
+Date: 2026-12-17 02:31
+Processor: AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD
+Logical CPUs: 16
+System: Windows 11
+Python: 3.12.10
+MPI launcher: C:\Program Files\Microsoft MPI\Bin\mpiexec.exe
+Measured runs per setting: 5 (after 1 warm-up run)
+Kernel sizes: 3,7,15
+Threads: 1,2,4,8,16   Schedules: static,dynamic,guided
+Processes: 1,2,4,8,16
+
+Note: 4k_color.png was re-measured at 03:12 after a 10-minute cool-down, because the first run of it (at the end of a 25-minute run) was slowed by the laptop. All other images are from the first run.

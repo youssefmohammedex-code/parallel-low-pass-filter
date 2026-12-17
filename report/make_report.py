@@ -445,6 +445,15 @@ def build(R, a):
           f"CPUs, {mach.get('System', '')}, Release build. Each setting was run once to warm up (not timed) "
           f"and then {mach.get('Measured runs per setting', '?').split(' ')[0]} times; the tables show the "
           "average. Only the filtering and the data movement are timed.")
+    doc.p("The computer is a laptop, so the timings vary from run to run, mostly with 2 to 8 workers, where "
+          "other work on the laptop and its cooling compete with the measurement. About one parallel setting "
+          "in six varied by more than 30% between its fastest and slowest run, and in a few a single run was "
+          "several times slower than the others, so some averages are out of line with their neighbours (for "
+          "example, a 2-thread time that is barely faster than 1 thread). The minimum and "
+          "maximum of every setting are in the workbook. The largest image was measured again after letting "
+          "the laptop cool down, because the first measurement of it, at the end of a 25-minute run, was "
+          "much slower and less consistent, most likely because the laptop had heated up. The main trends described below show up across "
+          "the images and kernel sizes; single values should be read with this variation in mind.")
     doc.p("**Speedup** is the sequential time divided by the parallel time. Both OpenMP and MPI are compared "
           "against the same separate sequential program. **Efficiency** is the speedup divided by the number "
           "of threads or processes; 1.0 would mean every worker was fully used.")
@@ -517,8 +526,24 @@ def build(R, a):
                   "when there is only one process; the cost appears when the image has to be sent to many "
                   "processes.")
         else:
-            t += (f"MPI was {abs(gap):.0%} {'slower' if gap > 0 else 'faster'} here, which includes copying the "
-                  "image into the process's own buffer and back, and normal variation between runs.")
+            t += f"MPI was {abs(gap):.0%} {'slower' if gap > 0 else 'faster'} here. "
+            r1 = R.get(img, k_hi, "mpi", 1)
+            blur1 = r1.get("blur_ms") if r1 else None
+            if blur1:
+                # The program's own breakdown says whether the gap is data movement or the blur itself.
+                moving = m1 - blur1
+                if blur1 - s_hi > moving:
+                    t += (f"Copying the data in and out took only {ms(moving)}; the rest of the difference is in "
+                          f"the blur itself, which took {ms(blur1)} in the MPI program although it calls the "
+                          f"same function on the same pixels. We did not find the cause. It did not go away after "
+                          f"rebuilding the MPI program, running it without mpiexec, or switching to the Best "
+                          f"performance power mode. Because of it, the MPI "
+                          f"speedups in this report are probably lower than they would be without this slowdown.")
+                else:
+                    t += (f"Most of the difference ({ms(moving)}) is copying the image into the process's own "
+                          f"buffer and back.")
+            else:
+                t += "This includes copying the image into the process's own buffer and back."
         paras.append(t)
     for t in paras:
         doc.p(t)

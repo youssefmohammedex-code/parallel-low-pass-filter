@@ -1,0 +1,329 @@
+# Parallel Low Pass Filter (Blurring)
+
+**Sequential, OpenMP and MPI implementations**
+
+High Performance Computing, Fall 2026, Project #1
+
+- Member 1 name (ID): shared code and integration
+- Member 2 name (ID): sequential version and test images
+- Member 3 name (ID): OpenMP version
+- Member 4 name (ID): MPI version
+- Member 5 name (ID): benchmarks and report
+
+December 2026
+
+## 1. Introduction
+
+A low-pass filter smooths an image by replacing every pixel with the average of the pixels around it. Fine detail and noise are removed and the picture looks blurred. The filter does the same small calculation for every pixel, and no pixel depends on another pixel's result, so the work can be split between many workers. That makes it a good first problem for parallel programming.
+
+We built the filter three ways: a **sequential** version that is the reference, an **OpenMP** version that splits the rows between threads sharing one memory, and an **MPI** version that splits the rows between processes that each have their own memory and must send data to each other. All three call the same filtering function, so they produce exactly the same pixels, and any difference in speed comes only from how the work is shared out. We also did the bonus: the kernel size is not fixed at 3×3 but chosen on the command line.
+
+This report explains the filter and the three versions, shows the input and output images, compares the run times, and ends with what we learned about when parallelism pays off.
+
+## 2. The filter
+
+### 2.1 Convolution with a box kernel
+
+The filter is a convolution with a k×k kernel in which every value is 1/k². For each output pixel we add up the k×k input pixels centred on it and divide by k². For the basic 3×3 kernel that means the average of the pixel and its 8 neighbours, each weighted 1/9. k must be odd so that the kernel has a centre pixel, and the programs reject an even or invalid k with a clear message.
+
+Colour images are filtered one channel at a time: red is averaged only with red, green with green, and so on. An image keeps its own number of channels (1 for grayscale, 3 for RGB, 4 for RGBA), and the output has the same size and channels as the input.
+
+### 2.2 Border pixels
+
+Near the edge of the image part of the kernel falls outside it. We use **border replication**: a pixel outside the image takes the value of the nearest edge pixel. Unlike zero padding, this does not darken the edges of the output. All three versions use the same rule because it lives inside the shared function.
+
+### 2.3 Exact integer arithmetic
+
+The sum of the k×k values is a whole number, and we divide it by k² only once, rounding to the nearest value. There is no floating point, so the result does not depend on the order in which threads or processes do the work. This is why the sequential, OpenMP and MPI outputs can be compared pixel for pixel and must be identical, not just close.
+
+### 2.4 A worked example
+
+The 3×3 test image below was blurred by our sequential program with k = 3. Take the top-left pixel. With replication its 3×3 neighbourhood uses the corner value 4 times, its two neighbours twice each and the diagonal pixel once: (4×0 + 2×1 + 2×3 + 4) / 9 = 12 / 9, which rounds to 1. The centre pixel sees no border at all: the sum of all nine values is 36, and 36 / 9 = 4. These are exactly the values our program produced.
+
+*Table 1. The 3×3 test image and the program's output with k = 3.*
+
+|  | Column 0 | Column 1 | Column 2 |
+|---|---|---|---|
+| Input row 0 | 0 | 1 | 2 |
+| Input row 1 | 3 | 4 | 5 |
+| Input row 2 | 6 | 7 | 8 |
+| Output row 0 | 1 | 2 | 3 |
+| Output row 1 | 3 | 4 | 5 |
+| Output row 2 | 5 | 6 | 7 |
+
+## 3. Shared design
+
+Member 1 wrote the code that all three versions share, in the `common/` folder. Sharing it means the versions differ only in how they split the work:
+
+- `image_io`: loads and saves images with the stb_image library. This is the only library we use, and only for reading and writing files, as the course allows. Everything else is our own code.
+- `blur_rows(in, width, rows, channels, k, row_begin, row_end, out)`: computes any range of output rows. It is the only place where the filter is computed.
+- `args`: reads and checks numbers from the command line.
+- `timer`: times only the filtering and the data movement, never reading or writing the file.
+
+Every program prints its time as `time_ms <number>`, which the benchmark script reads. The command lines are:
+
+```
+lpf_sequential <input> <output> <kernel size>
+lpf_openmp     <input> <output> <kernel size> <threads> [static|dynamic|guided]
+mpiexec -n P lpf_mpi <input> <output> <kernel size>
+```
+
+Nothing is hard-coded: the image size comes from the file, k from the command line, the thread count from an argument and the process count from `mpiexec -n`.
+
+## 4. Sequential version
+
+The sequential version is the reference that the two parallel versions are checked against, so it is kept as simple as possible. It is run as `lpf_sequential <input> <output> <kernel size>`. It reads the kernel size from the command line and rejects anything that is not a positive odd number. It then loads the image and makes an output image with the same width, height and number of channels. The whole image is blurred with one call to the shared function, `blur_rows(..., 0, height, ...)`, which computes every row from the first to the last.
+
+The timer starts just before that call and stops just after it, so loading and saving the PNG are not part of the measured time. The program prints the time as `time_ms <number>` and saves the result. Because all three versions call the same `blur_rows` function, any difference in speed between them comes only from how the work is split. The sequential time is also the baseline for every speedup in this report.
+
+## 5. OpenMP version
+
+The OpenMP version keeps the whole image in shared memory, so every thread can read any input row. The only decision is which output rows each thread computes. The program reads the kernel size and the thread count from the command line (`lpf_openmp <input> <output> <kernel size> <threads> [schedule]`) and calls `omp_set_num_threads`. It then blurs the image in chunks of 16 rows with `#pragma omp parallel for`. Each chunk is one call to the shared `blur_rows` on a range of rows of the whole image. The buffer passed in is always the complete image, so the rows just above and below a chunk are real pixels. That means the pixels at a chunk boundary come out right with no extra work and no copying.
+
+`blur_rows` is called once per 16-row chunk rather than once per row. Each call sets up a small array of row pointers, and a call per row would pay that cost thousands of times. No locks or critical sections are needed, because every thread writes to its own rows of the output and only reads the input. The scheduling strategy (`static`, `dynamic` or `guided`) can be chosen with an optional fifth argument, so all three were compared using the same program.
+
+## 6. MPI version
+
+In MPI every process has its own memory, so a process cannot read another process's pixels. The image has to be split up and sent out, and each process needs the extra rows around its block to blur its edge rows. The program is run as `mpiexec -n P lpf_mpi <input> <output> <kernel size>` and works in six steps:
+
+1. **Load and broadcast the size.** Rank 0 loads the image and sends its width, height and channel count to every rank with `MPI_Bcast`. If loading fails, rank 0 broadcasts a width of 0, so every rank stops together instead of waiting for data that will never arrive.
+2. **Split the rows.** Each rank gets `height / P` rows, and the first `height % P` ranks get one extra row. Block sizes therefore differ by at most one row, and the split works for any P, including odd numbers. Every rank computes the same table, so this needs no communication.
+3. **Scatter.** `MPI_Scatterv` sends each rank its block. The `v` version is needed because the blocks are not all the same size.
+4. **Halo exchange.** To blur the first and last rows of its block, a rank needs r = k/2 rows from each neighbour. Two `MPI_Sendrecv` calls swap these halo rows. Unlike a plain send followed by a receive, `MPI_Sendrecv` cannot deadlock. The first and last ranks use `MPI_PROC_NULL` as their missing neighbour, so they need no special case.
+5. **Blur.** Each rank's buffer is laid out as [top halo][own rows][bottom halo], and `blur_rows` blurs only its own rows. At the real top and bottom of the image there is no halo, and `blur_rows` repeats the edge row, exactly as the sequential version does.
+6. **Gather.** `MPI_Gatherv` collects the blurred blocks on rank 0, which saves the PNG.
+
+The only place k matters to the MPI logic is the halo size. Every block must have at least r rows, so if there are too many processes for the image and kernel (for example 4 processes on a 3-row image), all ranks detect it and stop with a clear message instead of producing wrong pixels. Timing starts after an `MPI_Barrier`, once rank 0 has loaded the file, and stops after the gather. The program also prints how long the scatter, halo exchange, blur and gather took, which is used in the results section.
+
+## 7. Testing and correctness
+
+A parallel result only counts if it matches the sequential output exactly. We checked this in three ways:
+
+- **Automatic tests on every pull request.** GitHub Actions builds the project and runs `tests/run_tests.py`. It checks the sequential output against an independent reference blur, then checks that every OpenMP run (1, 2, 3, 4 and 8 threads) and every MPI run (1, 2, 3 and 4 processes) gives identical pixels, for k = 3, 5 and 7, on images with odd sizes so that the row blocks are uneven. A pull request could not be merged unless all of these passed.
+- **A compare tool** (`tools/compare_images.py`) that counts the pixels that differ between two output images.
+- **Inside the benchmarks.** Before timing a setting, the benchmark script compared its output with the sequential output. Of 600 recorded parallel settings, 589 matched and completed timing, 0 produced mismatched outputs, 11 were skipped, and 0 failed to run or complete timing.
+
+The MPI version also refuses to run when there are more processes than the image can be split into. Each block needs at least k/2 rows for the halo exchange.
+
+## 8. Input and output images
+
+![Figure 1](screenshots/before_after_medium_gray.png)
+
+*Figure 1. A grayscale image before and after the filter (k = 7).*
+
+![Figure 2](screenshots/before_after_large_color.png)
+
+*Figure 2. A colour image before and after the filter (k = 7). Each channel is filtered separately.*
+
+![Figure 3](screenshots/same_output.png)
+
+*Figure 3. The same image filtered by all three versions. The OpenMP and MPI outputs are identical to the sequential one, pixel for pixel.*
+
+![Figure 4](screenshots/kernel_compare.png)
+
+*Figure 4. Bonus: the same image with k = 3, 9 and 15. A larger kernel averages over a wider area, so the blur is stronger, and it takes longer.*
+
+![Figure 5](screenshots/zoom_lena.png)
+
+*Figure 5. Close-up of the centre of the previous figure.*
+
+## 9. Experimental setup
+
+All timings were taken on one computer, so the three versions are measured under the same conditions: AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD, 16 logical CPUs, Windows 11, Release build. Each setting was run once to warm up (not timed) and then 5 times; the tables show the average. Only the filtering and the data movement are timed.
+
+The computer is a laptop, so the timings vary from run to run, mostly with 2 to 8 workers, where other work on the laptop and its cooling compete with the measurement. About one parallel setting in six varied by more than 30% between its fastest and slowest run, and in a few a single run was several times slower than the others, so some averages are out of line with their neighbours (for example, a 2-thread time that is barely faster than 1 thread). The minimum and maximum of every setting are in the workbook. The largest image was measured again after letting the laptop cool down, because the first measurement of it, at the end of a 25-minute run, was much slower and less consistent, most likely because the laptop had heated up. The main trends described below show up across the images and kernel sizes; single values should be read with this variation in mind.
+
+**Speedup** is the sequential time divided by the parallel time. Both OpenMP and MPI are compared against the same separate sequential program. **Efficiency** is the speedup divided by the number of threads or processes; 1.0 would mean every worker was fully used.
+
+*Table 2. Test images, from a 3×3 test pattern to 4K.*
+
+| Image | Size | Channels | Pixels | Sequential, k=3 | Sequential, k=15 |
+|---|---|---|---|---|---|
+| tiny_test.png | 3×3 | gray | 9 | 0.00 ms | 0.00 ms |
+| small_gray.png | 256×256 | gray | 65,536 | 0.49 ms | 7.88 ms |
+| small_color.png | 256×256 | RGB | 65,536 | 1.31 ms | 23.3 ms |
+| medium_gray.png | 1280×720 | gray | 921,600 | 6.68 ms | 100.9 ms |
+| lena.png | 512×512 | RGBA | 262,144 | 6.86 ms | 120.0 ms |
+| large_gray.png | 1920×1080 | gray | 2,073,600 | 15.4 ms | 294.3 ms |
+| medium_color.png | 1280×720 | RGB | 921,600 | 23.1 ms | 306.3 ms |
+| large_color.png | 1920×1080 | RGB | 2,073,600 | 39.8 ms | 679.5 ms |
+| 4k_gray.png | 3840×2160 | gray | 8,294,400 | 58.9 ms | 911.4 ms |
+| 4k_color.png | 3840×2160 | RGB | 8,294,400 | 157.8 ms | 2,727 ms |
+
+Settings measured: kernel sizes 3, 7, 15; 1, 2, 4, 8, 16 OpenMP threads; 1, 2, 4, 8, 16 MPI processes; OpenMP schedules dynamic, guided, static. Unless stated otherwise, OpenMP results use the `guided` schedule. The full results are in `benchmarks/results/results.xlsx`.
+
+## 10. Results
+
+### 10.1 Scaling on the largest image
+
+The charts below use 4k_color.png (3840×2160 RGB), the image with the most work, so the parallel versions have the best chance to pay off.
+
+*Table 3. 4k_color.png, k = 3. Sequential time: 157.8 ms.*
+
+| Workers | OpenMP time | Speedup | Efficiency | MPI time | Speedup | Efficiency |
+|---|---|---|---|---|---|---|
+| 1 | 155.5 ms | 1.01× | 1.01 | 171.9 ms | 0.92× | 0.92 |
+| 2 | 79.1 ms | 1.99× | 1.00 | 93.8 ms | 1.68× | 0.84 |
+| 4 | 40.1 ms | 3.93× | 0.98 | 55.4 ms | 2.85× | 0.71 |
+| 8 | 30.1 ms | 5.25× | 0.66 | 49.1 ms | 3.22× | 0.40 |
+| 16 | 29.3 ms | 5.38× | 0.34 | 42.8 ms | 3.69× | 0.23 |
+
+![Figure 6](figures/scaling_k3.png)
+
+*Figure 6. Time, speedup and efficiency on 4k_color.png, k = 3. The dashed grey line is ideal scaling.*
+
+*Table 4. 4k_color.png, k = 7. Sequential time: 641.7 ms.*
+
+| Workers | OpenMP time | Speedup | Efficiency | MPI time | Speedup | Efficiency |
+|---|---|---|---|---|---|---|
+| 1 | 709.4 ms | 0.90× | 0.90 | 794.3 ms | 0.81× | 0.81 |
+| 2 | 620.5 ms | 1.03× | 0.52 | 404.7 ms | 1.59× | 0.79 |
+| 4 | 191.5 ms | 3.35× | 0.84 | 210.3 ms | 3.05× | 0.76 |
+| 8 | 117.3 ms | 5.47× | 0.68 | 137.6 ms | 4.66× | 0.58 |
+| 16 | 111.6 ms | 5.75× | 0.36 | 127.8 ms | 5.02× | 0.31 |
+
+![Figure 7](figures/scaling_k7.png)
+
+*Figure 7. Time, speedup and efficiency on 4k_color.png, k = 7. The dashed grey line is ideal scaling.*
+
+*Table 5. 4k_color.png, k = 15. Sequential time: 2,727 ms.*
+
+| Workers | OpenMP time | Speedup | Efficiency | MPI time | Speedup | Efficiency |
+|---|---|---|---|---|---|---|
+| 1 | 2,712 ms | 1.01× | 1.01 | 3,176 ms | 0.86× | 0.86 |
+| 2 | 1,375 ms | 1.98× | 0.99 | 1,607 ms | 1.70× | 0.85 |
+| 4 | 721.0 ms | 3.78× | 0.95 | 847.2 ms | 3.22× | 0.80 |
+| 8 | 433.9 ms | 6.29× | 0.79 | 592.9 ms | 4.60× | 0.57 |
+| 16 | 398.7 ms | 6.84× | 0.43 | 489.0 ms | 5.58× | 0.35 |
+
+![Figure 8](figures/scaling_k15.png)
+
+*Figure 8. Time, speedup and efficiency on 4k_color.png, k = 15. The dashed grey line is ideal scaling.*
+
+With 8 workers, OpenMP is 5.25× faster than the sequential version for k = 3 and 6.29× for k = 15; MPI reaches 3.22× and 4.60×. The best speedup for k = 15 was 6.84× with OpenMP (16 threads) and 5.58× with MPI (16 processes).
+
+Speedup grows quickly at first and then levels off: going from 8 to 16 threads only took OpenMP (k = 15) from 6.29× to 6.84×, although the number of threads doubled.
+
+Efficiency falls as workers are added, for three reasons. All workers share the same memory bandwidth. The processor runs at a lower clock speed when all its cores are busy. And once there are more workers than cores, they have to take turns on the same cores (through hyperthreading on processors that have it), so adding workers adds no new computing power. Some processors, such as Apple's M-series chips, also mix fast and slower cores, so the last workers added run on the slower ones.
+
+With a single worker the parallel versions should take the same time as the sequential one, and the difference shows their overhead. For k = 15, MPI with one process took 3,176 ms and OpenMP with one thread 2,712 ms, against 2,727 ms for the sequential version. MPI was 16% slower here. Copying the data in and out took only 7.77 ms; the rest of the difference is in the blur itself, which took 3,168 ms in the MPI program although it calls the same function on the same pixels. We did not find the cause. It did not go away after rebuilding the MPI program, running it without mpiexec, or switching to the Best performance power mode. Because of it, the MPI speedups in this report are probably lower than they would be without this slowdown.
+
+### 10.2 Effect of kernel size (bonus)
+
+*Table 6. 4k_color.png, 8 threads or processes.*
+
+| k | Values per pixel (k²) | Sequential | OpenMP 8T | Speedup | MPI 8P | Speedup |
+|---|---|---|---|---|---|---|
+| 3 | 9 | 157.8 ms | 30.1 ms | 5.25× | 49.1 ms | 3.22× |
+| 7 | 49 | 641.7 ms | 117.3 ms | 5.47× | 137.6 ms | 4.66× |
+| 15 | 225 | 2,727 ms | 433.9 ms | 6.29× | 592.9 ms | 4.60× |
+
+![Figure 9](figures/kernel_size.png)
+
+*Figure 9. Time and speedup against kernel size on 4k_color.png, 8 workers.*
+
+Every output pixel averages k² values, so k = 15 does 25 times the arithmetic of k = 3. The sequential time grew from 157.8 ms to 2,727 ms (17.3 times), a little less than that because part of the time goes on reading memory, which does not grow with k.
+
+Both versions speed up more with a bigger kernel. With 8 workers MPI goes from 3.22× at k = 3 to 4.60× at k = 15, and OpenMP from 5.25× to 6.29×. The amount of data each worker reads, or each MPI process is sent, hardly changes with k, but the arithmetic grows with k². So the fixed cost of moving data becomes a smaller part of the total, and the work becomes limited by computation rather than by memory, which shares out well.
+
+### 10.3 Effect of image size
+
+*Table 7. Speedup with 8 threads or processes.*
+
+| Image | Sequential k=3 | OpenMP k=3 | MPI k=3 | OpenMP k=15 | MPI k=15 |
+|---|---|---|---|---|---|
+| 256×256 gray | 0.49 ms | 0.67× | 0.36× | 3.45× | 2.32× |
+| 256×256 RGB | 1.31 ms | 1.64× | 0.82× | 3.98× | 2.90× |
+| 1280×720 gray | 6.68 ms | 2.85× | 1.82× | 5.74× | 3.03× |
+| 512×512 RGBA | 6.86 ms | 2.77× | 1.72× | 3.42× | 3.07× |
+| 1920×1080 gray | 15.4 ms | 4.43× | 2.12× | 6.52× | 4.05× |
+| 1280×720 RGB | 23.1 ms | 4.08× | 2.02× | 5.70× | 3.74× |
+| 1920×1080 RGB | 39.8 ms | 3.49× | 2.55× | 4.46× | 4.27× |
+| 3840×2160 gray | 58.9 ms | 6.03× | 3.50× | 6.14× | 3.82× |
+| 3840×2160 RGB | 157.8 ms | 5.25× | 3.22× | 6.29× | 4.60× |
+
+![Figure 10](figures/image_size.png)
+
+*Figure 10. Speedup by image size, 8 workers. Below the dotted line the parallel version is slower than the sequential one.*
+
+Parallelism does not always pay off. On the smallest image (256×256 gray) with k = 3 the whole sequential blur takes only 0.49 ms. With 8 processes MPI was slower than the sequential version on 256×256 gray, 256×256 RGB at k = 3: sending the image to the processes and collecting it again costs more than the blur saves. OpenMP was also slower on 256×256 gray, because starting and synchronising the threads costs more than such a small blur. As the image grows, each worker gets more rows to compute for the same fixed start-up cost, and the speedup rises: MPI reaches 3.22× on 3840×2160 RGB.
+
+### 10.4 Where the MPI time goes
+
+*Table 8. MPI time split on 4k_color.png.*
+
+| k | Processes | Scatter | Halo | Blur (slowest) | Gather + wait | Total | Not blurring |
+|---|---|---|---|---|---|---|---|
+| 3 | 1 | 4.05 ms | 0.01 ms | 163.8 ms | 4.04 ms | 171.9 ms | 5% |
+| 3 | 2 | 5.91 ms | 0.10 ms | 83.1 ms | 4.69 ms | 93.8 ms | 11% |
+| 3 | 4 | 6.89 ms | 0.06 ms | 42.5 ms | 6.01 ms | 55.4 ms | 23% |
+| 3 | 8 | 9.06 ms | 0.07 ms | 35.8 ms | 4.19 ms | 49.1 ms | 27% |
+| 3 | 16 | 13.3 ms | 0.06 ms | 25.5 ms | 3.89 ms | 42.8 ms | 40% |
+| 15 | 1 | 3.86 ms | 0.01 ms | 3,168 ms | 3.90 ms | 3,176 ms | 0% |
+| 15 | 2 | 5.63 ms | 0.17 ms | 1,597 ms | 4.34 ms | 1,607 ms | 1% |
+| 15 | 4 | 7.95 ms | 0.19 ms | 833.8 ms | 5.29 ms | 847.2 ms | 2% |
+| 15 | 8 | 9.03 ms | 0.12 ms | 580.9 ms | 2.90 ms | 592.9 ms | 2% |
+| 15 | 16 | 16.7 ms | 0.81 ms | 469.6 ms | 1.85 ms | 489.0 ms | 4% |
+
+![Figure 11](figures/mpi_breakdown.png)
+
+*Figure 11. MPI time split on 4k_color.png. The percentage above each bar is the share of time not spent blurring.*
+
+- **The halo exchange is cheap.** It moves only k/2 rows to each neighbour: at most 0.81 ms in every run on this image.
+- **Communication costs about the same whatever k is**, because the scatter and gather always move the whole image once. With 8 processes it was 13.3 ms for k = 3 and 12.1 ms for k = 15. But that is 27% of the total at k = 3 and only 2% at k = 15, where the blur is long.
+- **The scatter gets slower as processes are added** (4.05 ms with 1 process to 13.3 ms with 16), because rank 0 sends every block and receives every result itself.
+
+### 10.5 OpenMP scheduling
+
+*Table 9. OpenMP time by schedule on 4k_color.png, k = 15.*
+
+| Threads | dynamic | guided | static |
+|---|---|---|---|
+| 1 | 2,713 ms | 2,712 ms | 2,748 ms |
+| 2 | 1,376 ms | 1,375 ms | 1,380 ms |
+| 4 | 703.1 ms | 721.0 ms | 711.5 ms |
+| 8 | 407.2 ms | 433.9 ms | 505.3 ms |
+| 16 | 396.4 ms | 398.7 ms | 399.8 ms |
+
+![Figure 12](figures/openmp_schedules.png)
+
+*Figure 12. OpenMP schedules on 4k_color.png.*
+
+Over all multi-threaded settings, `dynamic` was fastest most often (6 of 12), and the gap between the fastest and slowest schedule was 9% on average (median). No schedule wins by much, because the blur does the same amount of work on every row: the load is already balanced, so `static`'s low overhead is roughly cancelled out by `dynamic` and `guided`'s ability to give more rows to a thread that is running ahead. Where `dynamic` or `guided` help, it is because the operating system sometimes delays one thread, and the dynamic schedules let the other threads take over its remaining rows.
+
+## 11. OpenMP compared with MPI
+
+*Table 10. 4k_color.png, 8 workers.*
+
+| k | OpenMP speedup (8T) | MPI speedup (8P) | Faster |
+|---|---|---|---|
+| 3 | 5.25× | 3.22× | OpenMP |
+| 7 | 5.47× | 4.66× | OpenMP |
+| 15 | 6.29× | 4.60× | OpenMP |
+
+On one computer, OpenMP was faster than MPI for k = 3 (5.25× against 3.22×). The threads read the image directly from shared memory, while MPI must first copy every block to its process and copy the results back. For a small kernel the blur is short, so that copying is a large part of the total.
+
+For k = 15 the gap narrows (6.29× for OpenMP against 4.60× for MPI), because the copying is a fixed cost and the blur now takes much longer.
+
+The two models suit different machines. OpenMP is simpler to write (one directive above a loop, no data to send) and is the natural choice on a single computer. MPI needs more code (splitting, halo exchange, gathering) and pays for copying data, but it is the only one of the two that can use several computers, each with its own memory, so it can grow far beyond one machine's cores.
+
+## 12. Conclusion
+
+We built a box-blur low-pass filter three ways: sequential, OpenMP and MPI. All three share one filtering function with border replication and exact integer arithmetic. Each version accepts an odd kernel size at run time.
+
+589 recorded parallel settings matched the sequential output pixel for pixel and completed timing. See Section 7 for mismatches, skips, and other failures.
+
+For 4k_color.png at k = 15, the best measured speedups were as follows. OpenMP reached 6.84× with 16 threads. MPI reached 5.58× with 16 processes.
+
+## Appendix: reproducing the results
+
+```
+cmake -S . -B build
+cmake --build build --config Release
+python tests/run_tests.py --bin-dir build/bin/Release
+python benchmarks/run_benchmarks.py --bin-dir build/bin/Release --runs 5 --schedules static,dynamic,guided
+python benchmarks/make_excel.py
+python benchmarks/make_charts.py
+python report/make_screenshots.py --bin-dir build/bin/Release
+python report/make_report.py --bin-dir build/bin/Release
+```
