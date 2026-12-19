@@ -179,5 +179,4 @@ A pull request can only be merged into `main` when the `build-and-test` check pa
   `benchmarks/` (numpy, Pillow) are fine because they only check or time the programs, never run inside them.
 - No parallel result counts until the tests show zero differing pixels against the sequential output.
 - Time only the filtering and data movement, not reading or writing the image file.
-- Don't copy code from other teams. That counts as cheating. AI help is allowed, but you must understand
-  and be able to explain every line of your part in the discussion.
+- Don't copy code from other teams. That counts as cheating. You must understand and be able to explain every line of your part in the discussion.
