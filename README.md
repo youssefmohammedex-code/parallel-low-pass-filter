@@ -19,10 +19,12 @@ benchmarks and the final report are in the repository.
 [REPORT.md](report/REPORT.md) to read here on GitHub.
 
 - **Correctness:** all 589 parallel settings that ran gave exactly the same pixels as the sequential version.
-- **Best speedup** on the 3840×2160 RGB image with k = 15, on an 8-core laptop: **6.84×** with OpenMP
-  (16 threads) and **5.58×** with MPI (16 processes).
-- **630 settings measured:** 10 images from 3×3 to 4K, k = 3, 7 and 15, 1 to 16 threads or processes, and the
-  static, dynamic and guided OpenMP schedules. Every setting is in `benchmarks/results/results.xlsx`.
+- **Speedup** on the 3840×2160 RGB image with k = 15, on an 8-core laptop: **6.84×** with OpenMP
+  (16 threads, guided scheduling) and **5.58×** with MPI (16 processes).
+- **630 settings planned, 619 measured, 11 skipped** (the 3×3 image is too small to split between that many
+  MPI processes): 10 images from 3×3 to 4K, k = 3, 7 and 15, 1 to 16 threads or processes, and the
+  static, dynamic and guided OpenMP schedules. Every setting is in section 13 of the report and in
+  `benchmarks/results/results.xlsx`.
 - Bigger kernels and bigger images scale better. On small images MPI is slower than the sequential version,
   because sending the image out and back costs more than the blur.
 
@@ -58,7 +60,7 @@ Details: [section 3 of the shared code guide](docs/SHARED_CODE_GUIDE.md#the-bonu
 | Test images (`images/input/`) | M2 | Done: 10 images from 3×3 to 4K, gray, RGB and RGBA |
 | OpenMP version | M3 | Done. Row chunks with `parallel for`; schedule (static/dynamic/guided) chosen at run time |
 | MPI version | M4 | Done. `Scatterv`, halo exchange with `Sendrecv`, `Gatherv`; prints a time breakdown |
-| Benchmarks | M5 | Done: final run of 630 settings, Excel workbook and charts |
+| Benchmarks | M5 | Done: final run of 630 settings (619 measured, 11 skipped), Excel workbook and charts |
 | Report | M5 | Done: `report/REPORT.pdf` |
 
 ## Benchmarks and report (M5)
