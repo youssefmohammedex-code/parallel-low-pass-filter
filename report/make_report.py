@@ -41,6 +41,8 @@ from bench_data import Results  # noqa: E402
 def ms(v):
     if v is None:
         return "n/a"
+    if v < 0.005:
+        return "<0.01 ms"
     return f"{v:.2f} ms" if v < 10 else f"{v:.1f} ms" if v < 1000 else f"{v:,.0f} ms"
 
 
@@ -427,6 +429,22 @@ def build(R, a):
         f"and completed timing, {mismatched} produced mismatched outputs, {skipped} were skipped, "
         f"and {failed} failed to run or complete timing.",
     ])
+    if "lena.png" in R.images:
+        doc.p(f"We tested {len(R.images)} images. `lena.png` is the image supplied with the course for this "
+              f"project; we added the other {len(R.images) - 1} to cover more sizes and channel counts. The "
+              "`small`, `medium`, `large` and `4k` images each come as a colour file and a grayscale copy of it.")
+    doc.p(f"The table below counts the benchmark settings checked for each image. Every image was tested with "
+          f"k = {', '.join(map(str, K))}, with {', '.join(map(str, R.threads))} OpenMP threads under each of the "
+          f"{len(R.schedules)} schedules, and with {', '.join(map(str, R.procs))} MPI processes.")
+    cover = []
+    for n in R.images:
+        rs = [r for r in R.rows if r["image"] == n]
+        ran = lambda v: f"{sum(r['status'] == 'ok' for r in rs if r['version'] == v)} of " \
+                        f"{sum(r['version'] == v for r in rs)}"
+        cover.append([n, R.image_label(n), ran("sequential"), ran("openmp"), ran("mpi"),
+                      sum(r["pixels_differ"] or 0 for r in rs)])
+    doc.table(["Image", "Size", "Sequential run", "OpenMP run", "MPI run", "Pixels that differ"], cover,
+              "Benchmark settings run on each image. The settings not run are MPI runs on the 3×3 image.")
     doc.p("The MPI version also refuses to run when there are more processes than the image can be split "
           "into. Each block needs at least k/2 rows for the halo exchange.")
 
@@ -449,11 +467,15 @@ def build(R, a):
           f"CPUs, {mach.get('System', '')}, Release build. Each setting was run once to warm up (not timed) "
           f"and then {mach.get('Measured runs per setting', '?').split(' ')[0]} times; the tables show the "
           "average. Only the filtering and the data movement are timed.")
-    doc.p("The computer is a laptop, so the timings vary from run to run, mostly with 2 to 8 workers, where "
-          "other work on the laptop and its cooling compete with the measurement. About one parallel setting "
-          "in six varied by more than 30% between its fastest and slowest run, and in a few a single run was "
-          "several times slower than the others, so some averages are out of line with their neighbours (for "
-          "example, a 2-thread time that is barely faster than 1 thread). The minimum and "
+    timed = [r for r in R.ok if r["version"] != "sequential" and r["pixels"] > 9]
+    varied = [r for r in timed if r["max_ms"] > 1.3 * r["min_ms"]]
+    by_w = {w: sum(r["workers"] == w for r in varied) for w in R.workers}
+    doc.p("The computer is a laptop, so the timings vary from run to run, because other work on the laptop and "
+          f"its cooling compete with the measurement. Leaving out the 3×3 image, the slowest run was more than "
+          f"30% slower than the fastest in {len(varied)} of {len(timed)} parallel settings "
+          f"({pct(len(varied) / len(timed))}), most often with {max(by_w, key=by_w.get)} workers, and in one "
+          "setting a single run took almost four times as long as the others. Some averages are therefore out of "
+          "line with their neighbours (for example, a 2-thread time that is barely faster than 1 thread). The minimum and "
           "maximum of every setting are in the workbook. The largest image was measured again after letting "
           "the laptop cool down, because the first measurement of it, at the end of a 25-minute run, was "
           "much slower and less consistent, most likely because the laptop had heated up. The main trends described below show up across "
@@ -498,8 +520,14 @@ def build(R, a):
     w_prev = R.workers[-2] if len(R.workers) > 1 else None
     w_last = R.workers[-1]
     paras = [f"With {W} workers, OpenMP is {x(so_lo)} faster than the sequential version for k = {k_lo} and "
-             f"{x(so_hi)} for k = {k_hi}; MPI reaches {x(sm_lo)} and {x(sm_hi)}. The best speedup for "
-             f"k = {k_hi} was {x(bo)} with OpenMP ({bo_w} threads) and {x(bm)} with MPI ({bm_w} processes)."]
+             f"{x(so_hi)} for k = {k_hi}; MPI reaches {x(sm_lo)} and {x(sm_hi)}. For "
+             f"k = {k_hi} the speedup peaked at {x(bo)} with OpenMP ({bo_w} threads, `{R.schedule}` schedule) and {x(bm)} with "
+             f"MPI ({bm_w} processes)."]
+    top = max(((R.speedup(img, k_hi, "openmp", t_, s) or 0, s, t_) for s in R.schedules for t_ in R.threads),
+              default=(0, "", 0))
+    if bo and top[1] != R.schedule and top[0] > bo:
+        paras[0] += (f" The `{top[1]}` schedule was slightly faster still, at {x(top[0])} with {top[2]} threads "
+                     "(Section 10.5).")
     if w_prev:
         a1, a2 = R.speedup(img, k_hi, "openmp", w_prev), R.speedup(img, k_hi, "openmp", w_last)
         if a1 and a2 and a2 / a1 < 0.75 * w_last / w_prev:
@@ -630,7 +658,7 @@ def build(R, a):
                       for k in K for p in R.procs if R.get(img, k, "mpi", p)), default=None)
         if halos and hshare is not None and hshare < 0.05:
             bullets.append(f"**The halo exchange is cheap.** It moves only k/2 rows to each neighbour: at most "
-                           f"{ms(max(halos))} in every run on this image.")
+                           f"{ms(max(halos))} on average in every setting on this image.")
         if a_ and b_:
             ca = a_["mean_ms"] - a_["blur_ms"]
             cb = b_["mean_ms"] - b_["blur_ms"]
@@ -664,7 +692,7 @@ def build(R, a):
                     wins[min(ts, key=ts.get)] += 1
                     spreads.append(max(ts.values()) / min(ts.values()) - 1)
         best = max(wins, key=wins.get)
-        doc.p(f"Over all multi-threaded settings, `{best}` was fastest most often ({wins[best]} of "
+        doc.p(f"Over all multi-threaded settings on this image, `{best}` was fastest most often ({wins[best]} of "
               f"{sum(wins.values())}), and the gap between the fastest and slowest schedule was "
               f"{pct(np.median(spreads)) if spreads else 'n/a'} on average (median). No schedule wins by much, "
               "because the blur does the same amount of work on every row: the load is already balanced, so "
@@ -714,14 +742,14 @@ def build(R, a):
     if mismatched == 0 and failed == 0:
         concl.append(f"Correctness came first: all {matched} parallel settings that ran gave exactly the same "
                      "pixels as the sequential version"
-                     + (f", and the {skipped} skipped ones were MPI runs with more processes than the image "
-                        "has rows to share out" if skipped else "") + ".")
+                     + (f", and the {skipped} skipped ones were MPI runs on an image too small to give every "
+                        "process the rows it needs for the halo exchange" if skipped else "") + ".")
     else:
         concl.append(f"{matched} recorded parallel settings matched the sequential output pixel for pixel and "
                      f"completed timing. See Section 7 for mismatches, skips, and other failures.")
     best = []
     if bo is not None:
-        best.append(f"OpenMP reached {x(bo)} with {bo_w} threads")
+        best.append(f"OpenMP reached {x(bo)} with {bo_w} threads (`{R.schedule}` schedule)")
     if bm is not None:
         best.append(f"MPI reached {x(bm)} with {bm_w} processes")
     if best:

@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Writes the final project report (Member 5): report/REPORT.docx and report/REPORT.md.
 
 The content and every number come from report/make_report.py, which reads
@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.join(ROOT, "benchmarks"))
 import make_report as MR  # noqa: E402
 from bench_data import Results  # noqa: E402
 
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx import Document  # noqa: E402
 from docx.enum.section import WD_SECTION  # noqa: E402
 from docx.enum.style import WD_STYLE_TYPE  # noqa: E402
@@ -122,6 +123,22 @@ def add_run(p, text, font=None, size=None, bold=None, italic=None, color=None, c
     if char_spacing:
         r._r.get_or_add_rPr().append(el("w:spacing", val=char_spacing))
     return r
+
+
+def add_link(p, url, size=None):
+    """A clickable link that shows its own address."""
+    h = OxmlElement("w:hyperlink")
+    h.set(qn("r:id"), p.part.relate_to(url, RT.HYPERLINK, is_external=True))
+    r = add_run(p, url, size=size, color=BLUE)
+    r.underline = True
+    h.append(r._r)
+    p._p.append(h)
+
+
+def cover_links(meta):
+    """Links shown at the start of the report. The Drive link comes from the title file ("drive: <url>")."""
+    return [("Source code (GitHub)", REPO_URL)] + ([("Project files (Google Drive)", meta["drive"])]
+                                                   if meta.get("drive") else [])
 
 
 def add_field(p, instr, placeholder="", size=None, color=None):
@@ -397,15 +414,79 @@ def strip_num(t):
     return re.sub(r"^\d+(\.\d+)*\s+", "", t)
 
 
-SECTION_MAP = {"10.1": "10.2", "9": "10.1", "7": "8"}
+SECTION_MAP = {"10.1": "10.2", "10.5": "10.6", "9": "10.1", "7": "8"}
 
 
 def fix_refs(text):
-    return re.sub(r"Section (10\.1|9|7)\b", lambda m: "Section " + SECTION_MAP[m.group(1)], text)
+    return re.sub(r"Section (10\.1|10\.5|9|7)\b", lambda m: "Section " + SECTION_MAP[m.group(1)], text)
 
 
 def callout(text):
     return ("decision", text)
+
+
+def full_results(R):
+    """Every measured setting: average times for all images, kernels and worker counts, and the speedups."""
+    def t(v):
+        if v is None:
+            return "skip"
+        return f"{v:.3f}" if v < 0.1 else f"{v:.2f}" if v < 10 else f"{v:.1f}" if v < 1000 else f"{v:,.0f}"
+
+    def heads(letter, ws):
+        return [f"{w}{letter}" for w in ws]
+
+    timed = [n for n in R.images if (R.time(n, R.kernels[0], "sequential") or 0) >= 0.1]
+    left_out = [R.image_label(n) for n in R.images if n not in timed]
+    size = 7.5
+    first = 1690
+    n_cols = len(R.threads) + len(R.procs)
+
+    def widths(extra):
+        w = (TEXT_W - first - 400) // (n_cols + extra)
+        return [TEXT_W - 400 - w * (n_cols + extra), 400] + [w] * (n_cols + extra)
+
+    times, speeds, scheds = [], [], []
+    others = [s for s in R.schedules if s != R.schedule]
+    for n in R.images:
+        for k in R.kernels:
+            lab = [R.image_label(n), k]
+            times.append(lab + [t(R.time(n, k, "sequential"))]
+                         + [t(R.time(n, k, "openmp", w)) for w in R.threads]
+                         + [t(R.time(n, k, "mpi", w)) for w in R.procs])
+            scheds.append(lab + [t(R.time(n, k, "openmp", w, s)) for s in others for w in R.threads])
+            if n in timed:
+                speeds.append(lab + [f"{R.speedup(n, k, 'openmp', w):.2f}" for w in R.threads]
+                              + [f"{R.speedup(n, k, 'mpi', w):.2f}" for w in R.procs])
+    same = [(R.time(n, k, "openmp", w), R.time(n, k, "mpi", w))
+            for n in timed for k in R.kernels for w in R.workers if w in R.threads and w in R.procs]
+    wins = sum(o < m for o, m in same)
+    sched_w = (TEXT_W - first - 400) // (len(others) * len(R.threads))
+    out = [
+        ("p", f"These tables record every setting that was measured: {len(R.images)} images, "
+              f"{len(R.kernels)} kernel sizes, and every number of threads and processes. Times are averages of "
+              "five runs in milliseconds. T means OpenMP threads and P means MPI processes; \"skip\" marks the "
+              f"{len(R.rows) - len(R.ok)} MPI settings where the 3×3 image is too small to split."),
+        ("h2", "Times on every image"),
+        ("table", ["Image", "k", "Seq."] + heads("T", R.threads) + heads("P", R.procs), times,
+         f"Average time in ms: sequential, OpenMP ({R.schedule} schedule) and MPI.", widths(1), size),
+        ("h2", "Speedups on every image", "new page"),
+        ("p", f"Each value is the sequential time divided by the parallel time, so below 1 means slower than the "
+              f"sequential version. With the same image, kernel size and number of workers, OpenMP "
+              f"({R.schedule} schedule) was faster than MPI in {wins} of {len(same)} cases."
+              + (f" The {' and '.join(left_out)} image is left out because its times are too short for the timer "
+                 "to give a meaningful ratio." if left_out else "")),
+        ("table", ["Image", "k"] + heads("T", R.threads) + heads("P", R.procs), speeds,
+         f"Speedup over the sequential version: OpenMP ({R.schedule} schedule) and MPI.", widths(0), size),
+    ]
+    if others:
+        out += [
+            ("h2", "Times with the other OpenMP schedules", "new page"),
+            ("table", ["Image", "k"] + [f"{s[0].upper()}-{w}T" for s in others for w in R.threads], scheds,
+             f"Average OpenMP time in ms with the other schedules: {', '.join(f'{s[0].upper()} = {s}' for s in others)}.",
+             [TEXT_W - 400 - sched_w * len(others) * len(R.threads), 400]
+             + [sched_w] * (len(others) * len(R.threads)), size),
+        ]
+    return out
 
 
 def arrange(R, a, meta):
@@ -456,7 +537,7 @@ def arrange(R, a, meta):
               "requirements and how the team divided the work. Sections 4 to 7 describe the shared design and the "
               "three implementations, Section 8 how correctness was tested and Section 9 the input and output "
               "images. Section 10 compares the time taken by each approach, and Section 11 gives the limitations "
-              "and our conclusion."),
+              "and our conclusion. Section 13 records the result of every benchmark setting."),
     ]))
 
     # 2 Background
@@ -513,7 +594,9 @@ def arrange(R, a, meta):
             ["Dynamic input size", "Width, height and channels are read from the image file", "4"],
             ["Border pixels handled", "Border replication", "2"],
             ["Screenshots of input and output", "Before and after images for all three versions", "9"],
-            ["Time comparison and conclusion", f"{len(R.rows)} measured settings, tables and charts", "10, 11"],
+            ["Time comparison and conclusion", f"{len(R.ok)} measured settings, tables and charts", "10, 11, 13"],
+            ["Tested on several images and worker counts",
+             f"{len(R.images)} images, 1 to {max(R.workers)} threads and processes, all recorded", "8, 10, 13"],
             ["Bonus: dynamic kernel size", "Any odd k from the command line", "2, 10"],
             ["Core in C++; library only for image files", "C++17; stb_image [5] only to read and write images", "4"],
         ], "Project requirements and where they are met.", [3100, 5304, 1100]),
@@ -556,6 +639,10 @@ def arrange(R, a, meta):
     perf = [("h2", "Experimental setup")] + S["Experimental setup"]
     perf += [(b[0], strip_num(b[1])) if b[0] == "h2" else b for b in S["Results"]]
     perf += [("h2", "OpenMP compared with MPI")] + S["OpenMP compared with MPI"]
+    perf = [("p", b[1].replace("The full results are in `benchmarks/results/results.xlsx`.",
+                               "Section 13 lists the average time of every setting on every image; "
+                               "`benchmarks/results/results.xlsx` also has every single run."))
+            if b[0] == "p" else b for b in perf]
     secs.append(("Performance evaluation", perf))
 
     # 11 Limitations and conclusion
@@ -611,6 +698,7 @@ def arrange(R, a, meta):
               "commands below build the project, run the tests and benchmarks, and regenerate the charts, "
               "screenshots and report."),
     ] + app))
+    secs.append(("Full benchmark results", full_results(R)))
 
     fixed = secs
 
@@ -621,18 +709,19 @@ def arrange(R, a, meta):
         "outputs can be compared pixel for pixel. For the bonus, the kernel size is chosen at run time and can be "
         f"any odd number. The programs were tested automatically on every change and benchmarked on "
         f"{len(R.images)} images, from a 3×3 test pattern to 4K, with kernel sizes {', '.join(map(str, K))}, "
-        f"1 to {max(R.workers)} threads or processes and three OpenMP schedules: {len(R.rows)} settings in all. "
+        f"1 to {max(R.workers)} threads or processes and three OpenMP schedules: {len(R.rows)} settings planned, {len(R.ok)} measured and "
+        f"{len(R.rows) - len(R.ok)} skipped because the image was too small to split between the MPI processes. "
         f"Every one of the {matched} parallel settings that ran produced exactly the same pixels as the "
         f"sequential version. On the {R.image_label(img)} image with k = {k_hi}, OpenMP reached a speedup of "
-        f"{MR.x(bo)} with {bo_w} threads and MPI {MR.x(bm)} with {bm_w} processes on an 8-core laptop. Speedup "
+        f"{MR.x(bo)} with {bo_w} threads and the {R.schedule} schedule, and MPI {MR.x(bm)} with {bm_w} processes on an 8-core laptop. Speedup "
         "grew with the amount of work per worker: larger kernels and larger images scaled better, while on "
         "small images MPI was slower than the sequential version because moving the data cost more than the "
         "blur. On one computer OpenMP was faster and simpler; MPI pays for copying data, but it is the version "
         "that can grow beyond one machine.")
     key = [(f"{matched} / {matched + mism}", "parallel outputs identical to sequential"),
-           (MR.x(bo), f"best OpenMP speedup ({bo_w} threads)"),
-           (MR.x(bm), f"best MPI speedup ({bm_w} processes)"),
-           (str(len(R.rows)), "settings measured")]
+           (MR.x(bo), f"OpenMP speedup ({bo_w} threads, {R.schedule} scheduling)"),
+           (MR.x(bm), f"MPI speedup ({bm_w} processes)"),
+           (str(len(R.ok)), f"settings measured ({len(R.rows)} planned, {len(R.rows) - len(R.ok)} skipped)")]
     core = [("C++17", "all three versions"), ("OpenMP", "parallel for over row chunks"),
             ("MPI", "Scatterv, halo exchange, Gatherv"), ("Any odd k", "dynamic kernel size (bonus)")]
     return fixed, abstract, key, core, names if with_names else []
@@ -684,8 +773,14 @@ def write(path, meta, secs, abstract, key, core, names):
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         spacing(p, before=before, after=60)
         add_run(p, text, **kw)
+    for i, (label, url) in enumerate(cover_links(meta)):
+        p = d.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        spacing(p, before=0 if i else 280, after=60)
+        add_run(p, f"{label}: ", size=9, bold=True, color=NAVY)
+        add_link(p, url, size=9)
     if names:
-        spacing(d.add_paragraph(), before=900)
+        spacing(d.add_paragraph(), before=400)
         data_table(d, ["Student name", "University ID"], [[n, i] for n, i, _ in names], None, [4608, 4608], size=9)
 
     # abstract
@@ -722,12 +817,16 @@ def write(path, meta, secs, abstract, key, core, names):
         if first_h1:
             h.paragraph_format.space_before = Twips(0)
             first_h1 = False
+        if title == "Full benchmark results":                    # one wide table per page
+            h.paragraph_format.page_break_before = True
         sub = 0
         for b in blocks:
             kind = b[0]
             if kind == "h2":
                 sub += 1
-                d.add_paragraph(f"{si}.{sub}   {b[1]}", style="Heading 2")
+                h = d.add_paragraph(f"{si}.{sub}   {b[1]}", style="Heading 2")
+                if len(b) > 2:
+                    h.paragraph_format.page_break_before = True
             elif kind == "p":
                 p = d.add_paragraph()
                 # a long URL would stretch a justified line
@@ -776,7 +875,8 @@ def write(path, meta, secs, abstract, key, core, names):
                 _, head, rows, cap = b[:4]
                 widths = b[4] if len(b) > 4 else None
                 n_tab += 1 if cap else 0
-                tb = data_table(d, head, rows, f"Table {n_tab}. {cap}" if cap else None, widths)
+                tb = data_table(d, head, rows, f"Table {n_tab}. {cap}" if cap else None, widths,
+                                b[5] if len(b) > 5 else 8.5)
                 for row in tb.rows[1:]:
                     for cell in row.cells:
                         p = cell.paragraphs[0]
@@ -811,12 +911,14 @@ def write(path, meta, secs, abstract, key, core, names):
     return n_fig, n_tab
 
 
-def write_markdown(path, secs, abstract, key, core, names):
+def write_markdown(path, meta, secs, abstract, key, core, names):
     """The same report in Markdown, so it can be read on GitHub."""
     base = os.path.dirname(os.path.abspath(path))
     out = ["# Parallel Low Pass Filter", "",
            "**Image Blurring with Sequential, OpenMP and MPI Implementations in C++**", "",
            "High Performance Computing (CSE421), Fall 2026, Project #1. Final project report.", ""]
+    for label, url in cover_links(meta):
+        out += [f"**{label}:** <{url}>", ""]
     if names:
         out += ["| Student name | University ID |", "|---|---|"] + [f"| {n} | {i} |" for n, i, _ in names] + [""]
     out += ["## Abstract", "", abstract, "",
@@ -882,7 +984,7 @@ def main(argv=None):
     print(f"Wrote {a.out} ({n_fig} figures, {n_tab} tables)")
     if not names:
         md = os.path.splitext(a.out)[0] + ".md"
-        write_markdown(md, secs, abstract, key, core, names)
+        write_markdown(md, meta, secs, abstract, key, core, names)
         print(f"Wrote {md}")
     print("Run report/export_pdf.ps1 to fill in the contents and save the PDF (needs Microsoft Word).")
 
