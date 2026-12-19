@@ -142,14 +142,13 @@ def image_size(R, out):
             vals = [R.speedup(n, k, key, w) or 0 for n in imgs]
             ax.bar([p + (i - 0.5) * bw for p in x], vals, bw - 0.03, color=COLOR[key],
                    label=f"{LABEL[key]}, {w} {'threads' if key == 'openmp' else 'processes'}")
-        ax.axhline(1, color=TEXT2, lw=1, ls=":")
-        ax.text(len(imgs) - 0.5, 1, " no gain", va="bottom", ha="right", fontsize=8, color=TEXT2)
+        ax.axhline(1, color=TEXT2, lw=1.2, ls=":", label="No gain (1×)")
         ax.set_xticks(list(x))
-        ax.set_xticklabels([R.image_label(n).replace(" ", "\n", 1) for n in imgs], fontsize=8)
+        ax.set_xticklabels([R.image_label(n).replace("×", "\n×").replace(" ", "\n", 1) for n in imgs], fontsize=8)
         ax.set_title(f"Kernel {k}×{k}")
         ax.grid(axis="x", visible=False)
     axes[0].set_ylabel("Speedup (×)")
-    axes[0].legend(fontsize=9, loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2)
+    axes[0].legend(fontsize=9, loc="upper center", bbox_to_anchor=(0.5, -0.24), ncol=3)
     fig.suptitle(f"Speedup by image size, {w} workers (smallest image on the left)",
                  fontsize=12, color=TEXT, y=1.02)
     fig.savefig(out)
