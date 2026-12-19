@@ -14,6 +14,8 @@ try {
     $doc = $word.Documents.Open($docx, $false, $false)
     # Otherwise Word writes the Office user's name into the file's "last modified by" field.
     $doc.RemovePersonalInformation = $true
+    # Tighter contents lines, so the contents and the lists each fit on one page (-20, -21 = TOC 1, TOC 2).
+    foreach ($id in -20, -21) { $doc.Styles.Item($id).ParagraphFormat.SpaceAfter = 2 }
     # Twice: the first pass inserts the lists (which moves pages), the second fixes their page numbers.
     for ($i = 0; $i -lt 2; $i++) {
         [void]$doc.Fields.Update()

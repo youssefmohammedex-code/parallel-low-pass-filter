@@ -4,13 +4,15 @@
 
 High Performance Computing (CSE421), Fall 2026, Project #1. Final project report.
 
+**Source code (GitHub):** <https://github.com/youssefmohammedex-code/parallel-low-pass-filter>
+
 ## Abstract
 
-This project implements a low-pass (box blur) image filter in C++ in three versions: a sequential reference, an OpenMP version for shared memory and an MPI version for distributed memory. All three call one shared filtering function that uses border replication and exact integer arithmetic, so their outputs can be compared pixel for pixel. For the bonus, the kernel size is chosen at run time and can be any odd number. The programs were tested automatically on every change and benchmarked on 10 images, from a 3×3 test pattern to 4K, with kernel sizes 3, 7, 15, 1 to 16 threads or processes and three OpenMP schedules: 630 settings in all. Every one of the 589 parallel settings that ran produced exactly the same pixels as the sequential version. On the 3840×2160 RGB image with k = 15, OpenMP reached a speedup of 6.84× with 16 threads and MPI 5.58× with 16 processes on an 8-core laptop. Speedup grew with the amount of work per worker: larger kernels and larger images scaled better, while on small images MPI was slower than the sequential version because moving the data cost more than the blur. On one computer OpenMP was faster and simpler; MPI pays for copying data, but it is the version that can grow beyond one machine.
+This project implements a low-pass (box blur) image filter in C++ in three versions: a sequential reference, an OpenMP version for shared memory and an MPI version for distributed memory. All three call one shared filtering function that uses border replication and exact integer arithmetic, so their outputs can be compared pixel for pixel. For the bonus, the kernel size is chosen at run time and can be any odd number. The programs were tested automatically on every change and benchmarked on 10 images, from a 3×3 test pattern to 4K, with kernel sizes 3, 7, 15, 1 to 16 threads or processes and three OpenMP schedules: 630 settings planned, 619 measured and 11 skipped because the image was too small to split between the MPI processes. Every one of the 589 parallel settings that ran produced exactly the same pixels as the sequential version. On the 3840×2160 RGB image with k = 15, OpenMP reached a speedup of 6.84× with 16 threads and the guided schedule, and MPI 5.58× with 16 processes on an 8-core laptop. Speedup grew with the amount of work per worker: larger kernels and larger images scaled better, while on small images MPI was slower than the sequential version because moving the data cost more than the blur. On one computer OpenMP was faster and simpler; MPI pays for copying data, but it is the version that can grow beyond one machine.
 
-| 589 / 589 | 6.84× | 5.58× | 630 |
+| 589 / 589 | 6.84× | 5.58× | 619 |
 |---|---|---|---|
-| parallel outputs identical to sequential | best OpenMP speedup (16 threads) | best MPI speedup (16 processes) | settings measured |
+| parallel outputs identical to sequential | OpenMP speedup (16 threads, guided scheduling) | MPI speedup (16 processes) | settings measured (630 planned, 11 skipped) |
 
 **Core techniques:** C++17 (all three versions); OpenMP (parallel for over row chunks); MPI (Scatterv, halo exchange, Gatherv); Any odd k (dynamic kernel size (bonus)).
 
@@ -30,7 +32,7 @@ We built the filter three ways: a **sequential** version that is the reference, 
 
 ### 1.2 Structure of this report
 
-Section 2 describes the filter and the two parallel programming models. Section 3 lists the requirements and how the team divided the work. Sections 4 to 7 describe the shared design and the three implementations, Section 8 how correctness was tested and Section 9 the input and output images. Section 10 compares the time taken by each approach, and Section 11 gives the limitations and our conclusion.
+Section 2 describes the filter and the two parallel programming models. Section 3 lists the requirements and how the team divided the work. Sections 4 to 7 describe the shared design and the three implementations, Section 8 how correctness was tested and Section 9 the input and output images. Section 10 compares the time taken by each approach, and Section 11 gives the limitations and our conclusion. Section 13 records the result of every benchmark setting.
 
 ## 2 Background
 
@@ -90,7 +92,8 @@ The project description [1] sets the requirements below. The last column gives t
 | Dynamic input size | Width, height and channels are read from the image file | 4 |
 | Border pixels handled | Border replication | 2 |
 | Screenshots of input and output | Before and after images for all three versions | 9 |
-| Time comparison and conclusion | 630 measured settings, tables and charts | 10, 11 |
+| Time comparison and conclusion | 619 measured settings, tables and charts | 10, 11, 13 |
+| Tested on several images and worker counts | 10 images, 1 to 16 threads and processes, all recorded | 8, 10, 13 |
 | Bonus: dynamic kernel size | Any odd k from the command line | 2, 10 |
 | Core in C++; library only for image files | C++17; stb_image [5] only to read and write images | 4 |
 
@@ -170,6 +173,25 @@ A parallel result only counts if it matches the sequential output exactly. We ch
 - **A compare tool** (`tools/compare_images.py`) that counts the pixels that differ between two output images.
 - **Inside the benchmarks.** Before timing a setting, the benchmark script compared its output with the sequential output. Of 600 recorded parallel settings, 589 matched and completed timing, 0 produced mismatched outputs, 11 were skipped, and 0 failed to run or complete timing.
 
+We tested 10 images. `lena.png` is the image supplied with the course for this project; we added the other 9 to cover more sizes and channel counts. The `small`, `medium`, `large` and `4k` images each come as a colour file and a grayscale copy of it.
+
+The table below counts the benchmark settings checked for each image. Every image was tested with k = 3, 7, 15, with 1, 2, 4, 8, 16 OpenMP threads under each of the 3 schedules, and with 1, 2, 4, 8, 16 MPI processes.
+
+| Image | Size | Sequential run | OpenMP run | MPI run | Pixels that differ |
+|---|---|---|---|---|---|
+| tiny_test.png | 3×3 gray | 3 of 3 | 45 of 45 | 4 of 15 | 0 |
+| small_gray.png | 256×256 gray | 3 of 3 | 45 of 45 | 15 of 15 | 0 |
+| small_color.png | 256×256 RGB | 3 of 3 | 45 of 45 | 15 of 15 | 0 |
+| medium_gray.png | 1280×720 gray | 3 of 3 | 45 of 45 | 15 of 15 | 0 |
+| lena.png | 512×512 RGBA | 3 of 3 | 45 of 45 | 15 of 15 | 0 |
+| large_gray.png | 1920×1080 gray | 3 of 3 | 45 of 45 | 15 of 15 | 0 |
+| medium_color.png | 1280×720 RGB | 3 of 3 | 45 of 45 | 15 of 15 | 0 |
+| large_color.png | 1920×1080 RGB | 3 of 3 | 45 of 45 | 15 of 15 | 0 |
+| 4k_gray.png | 3840×2160 gray | 3 of 3 | 45 of 45 | 15 of 15 | 0 |
+| 4k_color.png | 3840×2160 RGB | 3 of 3 | 45 of 45 | 15 of 15 | 0 |
+
+*Table 4. Benchmark settings run on each image. The settings not run are MPI runs on the 3×3 image.*
+
 The MPI version also refuses to run when there are more processes than the image can be split into. Each block needs at least k/2 rows for the halo exchange.
 
 ## 9 Input and output images
@@ -202,13 +224,13 @@ The figures below show input images and the filter's output with different kerne
 
 All timings were taken on one computer, so the three versions are measured under the same conditions: AMD Ryzen 7 PRO 4750U laptop processor (8 cores), 16 logical CPUs, Windows 11, Release build. Each setting was run once to warm up (not timed) and then 5 times; the tables show the average. Only the filtering and the data movement are timed.
 
-The computer is a laptop, so the timings vary from run to run, mostly with 2 to 8 workers, where other work on the laptop and its cooling compete with the measurement. About one parallel setting in six varied by more than 30% between its fastest and slowest run, and in a few a single run was several times slower than the others, so some averages are out of line with their neighbours (for example, a 2-thread time that is barely faster than 1 thread). The minimum and maximum of every setting are in the workbook. The largest image was measured again after letting the laptop cool down, because the first measurement of it, at the end of a 25-minute run, was much slower and less consistent, most likely because the laptop had heated up. The main trends described below show up across the images and kernel sizes; single values should be read with this variation in mind.
+The computer is a laptop, so the timings vary from run to run, because other work on the laptop and its cooling compete with the measurement. Leaving out the 3×3 image, the slowest run was more than 30% slower than the fastest in 143 of 540 parallel settings (26%), most often with 8 workers, and in one setting a single run took almost four times as long as the others. Some averages are therefore out of line with their neighbours (for example, a 2-thread time that is barely faster than 1 thread). The minimum and maximum of every setting are in the workbook. The largest image was measured again after letting the laptop cool down, because the first measurement of it, at the end of a 25-minute run, was much slower and less consistent, most likely because the laptop had heated up. The main trends described below show up across the images and kernel sizes; single values should be read with this variation in mind.
 
 **Speedup** is the sequential time divided by the parallel time. Both OpenMP and MPI are compared against the same separate sequential program. **Efficiency** is the speedup divided by the number of threads or processes; 1.0 would mean every worker was fully used.
 
 | Image | Size | Channels | Pixels | Sequential, k=3 | Sequential, k=15 |
 |---|---|---|---|---|---|
-| tiny_test.png | 3×3 | gray | 9 | 0.00 ms | 0.00 ms |
+| tiny_test.png | 3×3 | gray | 9 | <0.01 ms | <0.01 ms |
 | small_gray.png | 256×256 | gray | 65,536 | 0.49 ms | 7.88 ms |
 | small_color.png | 256×256 | RGB | 65,536 | 1.31 ms | 23.3 ms |
 | medium_gray.png | 1280×720 | gray | 921,600 | 6.68 ms | 100.9 ms |
@@ -219,9 +241,9 @@ The computer is a laptop, so the timings vary from run to run, mostly with 2 to 
 | 4k_gray.png | 3840×2160 | gray | 8,294,400 | 58.9 ms | 911.4 ms |
 | 4k_color.png | 3840×2160 | RGB | 8,294,400 | 157.8 ms | 2,727 ms |
 
-*Table 4. Test images, from a 3×3 test pattern to 4K.*
+*Table 5. Test images, from a 3×3 test pattern to 4K.*
 
-Settings measured: kernel sizes 3, 7, 15; 1, 2, 4, 8, 16 OpenMP threads; 1, 2, 4, 8, 16 MPI processes; OpenMP schedules dynamic, guided, static. Unless stated otherwise, OpenMP results use the `guided` schedule. The full results are in `benchmarks/results/results.xlsx`.
+Settings measured: kernel sizes 3, 7, 15; 1, 2, 4, 8, 16 OpenMP threads; 1, 2, 4, 8, 16 MPI processes; OpenMP schedules dynamic, guided, static. Unless stated otherwise, OpenMP results use the `guided` schedule. Section 13 lists the average time of every setting on every image; `benchmarks/results/results.xlsx` also has every single run.
 
 ### 10.2 Scaling on the largest image
 
@@ -235,7 +257,7 @@ The charts below use 4k_color.png (3840×2160 RGB), the image with the most work
 | 8 | 30.1 ms | 5.25× | 0.66 | 49.1 ms | 3.22× | 0.40 |
 | 16 | 29.3 ms | 5.38× | 0.34 | 42.8 ms | 3.69× | 0.23 |
 
-*Table 5. 4k_color.png, k = 3. Sequential time: 157.8 ms.*
+*Table 6. 4k_color.png, k = 3. Sequential time: 157.8 ms.*
 
 ![Figure 6](figures/scaling_k3.png)
 
@@ -249,7 +271,7 @@ The charts below use 4k_color.png (3840×2160 RGB), the image with the most work
 | 8 | 117.3 ms | 5.47× | 0.68 | 137.6 ms | 4.66× | 0.58 |
 | 16 | 111.6 ms | 5.75× | 0.36 | 127.8 ms | 5.02× | 0.31 |
 
-*Table 6. 4k_color.png, k = 7. Sequential time: 641.7 ms.*
+*Table 7. 4k_color.png, k = 7. Sequential time: 641.7 ms.*
 
 ![Figure 7](figures/scaling_k7.png)
 
@@ -263,13 +285,13 @@ The charts below use 4k_color.png (3840×2160 RGB), the image with the most work
 | 8 | 433.9 ms | 6.29× | 0.79 | 592.9 ms | 4.60× | 0.57 |
 | 16 | 398.7 ms | 6.84× | 0.43 | 489.0 ms | 5.58× | 0.35 |
 
-*Table 7. 4k_color.png, k = 15. Sequential time: 2,727 ms.*
+*Table 8. 4k_color.png, k = 15. Sequential time: 2,727 ms.*
 
 ![Figure 8](figures/scaling_k15.png)
 
 *Figure 8. Time, speedup and efficiency on 4k_color.png, k = 15. The dashed grey line is ideal scaling.*
 
-With 8 workers, OpenMP is 5.25× faster than the sequential version for k = 3 and 6.29× for k = 15; MPI reaches 3.22× and 4.60×. The best speedup for k = 15 was 6.84× with OpenMP (16 threads) and 5.58× with MPI (16 processes).
+With 8 workers, OpenMP is 5.25× faster than the sequential version for k = 3 and 6.29× for k = 15; MPI reaches 3.22× and 4.60×. For k = 15 the speedup peaked at 6.84× with OpenMP (16 threads, `guided` schedule) and 5.58× with MPI (16 processes). The `dynamic` schedule was slightly faster still, at 6.88× with 16 threads (Section 10.6).
 
 Speedup grows quickly at first and then levels off: going from 8 to 16 threads only took OpenMP (k = 15) from 6.29× to 6.84×, although the number of threads doubled.
 
@@ -285,7 +307,7 @@ With a single worker the parallel versions should take the same time as the sequ
 | 7 | 49 | 641.7 ms | 117.3 ms | 5.47× | 137.6 ms | 4.66× |
 | 15 | 225 | 2,727 ms | 433.9 ms | 6.29× | 592.9 ms | 4.60× |
 
-*Table 8. 4k_color.png, 8 threads or processes.*
+*Table 9. 4k_color.png, 8 threads or processes.*
 
 ![Figure 9](figures/kernel_size.png)
 
@@ -309,7 +331,7 @@ Both versions speed up more with a bigger kernel. With 8 workers MPI goes from 3
 | 3840×2160 gray | 58.9 ms | 6.03× | 3.50× | 6.14× | 3.82× |
 | 3840×2160 RGB | 157.8 ms | 5.25× | 3.22× | 6.29× | 4.60× |
 
-*Table 9. Speedup with 8 threads or processes.*
+*Table 10. Speedup with 8 threads or processes.*
 
 ![Figure 10](figures/image_size.png)
 
@@ -332,13 +354,13 @@ Parallelism does not always pay off. On the smallest image (256×256 gray) with 
 | 15 | 8 | 9.03 ms | 0.12 ms | 580.9 ms | 2.90 ms | 592.9 ms | 2% |
 | 15 | 16 | 16.7 ms | 0.81 ms | 469.6 ms | 1.85 ms | 489.0 ms | 4% |
 
-*Table 10. MPI time split on 4k_color.png.*
+*Table 11. MPI time split on 4k_color.png.*
 
 ![Figure 11](figures/mpi_breakdown.png)
 
 *Figure 11. MPI time split on 4k_color.png. The percentage above each bar is the share of time not spent blurring.*
 
-- **The halo exchange is cheap.** It moves only k/2 rows to each neighbour: at most 0.81 ms in every run on this image.
+- **The halo exchange is cheap.** It moves only k/2 rows to each neighbour: at most 0.81 ms on average in every setting on this image.
 - **Communication costs about the same whatever k is**, because the scatter and gather always move the whole image once. With 8 processes it was 13.3 ms for k = 3 and 12.1 ms for k = 15. But that is 27% of the total at k = 3 and only 2% at k = 15, where the blur is long.
 - **The scatter gets slower as processes are added** (4.05 ms with 1 process to 13.3 ms with 16), because rank 0 sends every block and receives every result itself.
 
@@ -352,13 +374,13 @@ Parallelism does not always pay off. On the smallest image (256×256 gray) with 
 | 8 | 407.2 ms | 433.9 ms | 505.3 ms |
 | 16 | 396.4 ms | 398.7 ms | 399.8 ms |
 
-*Table 11. OpenMP time by schedule on 4k_color.png, k = 15.*
+*Table 12. OpenMP time by schedule on 4k_color.png, k = 15.*
 
 ![Figure 12](figures/openmp_schedules.png)
 
 *Figure 12. OpenMP schedules on 4k_color.png.*
 
-Over all multi-threaded settings, `dynamic` was fastest most often (6 of 12), and the gap between the fastest and slowest schedule was 9% on average (median). No schedule wins by much, because the blur does the same amount of work on every row: the load is already balanced, so `static`'s low overhead is roughly cancelled out by `dynamic` and `guided`'s ability to give more rows to a thread that is running ahead. Where `dynamic` or `guided` help, it is because the operating system sometimes delays one thread, and the dynamic schedules let the other threads take over its remaining rows.
+Over all multi-threaded settings on this image, `dynamic` was fastest most often (6 of 12), and the gap between the fastest and slowest schedule was 9% on average (median). No schedule wins by much, because the blur does the same amount of work on every row: the load is already balanced, so `static`'s low overhead is roughly cancelled out by `dynamic` and `guided`'s ability to give more rows to a thread that is running ahead. Where `dynamic` or `guided` help, it is because the operating system sometimes delays one thread, and the dynamic schedules let the other threads take over its remaining rows.
 
 ### 10.7 OpenMP compared with MPI
 
@@ -368,7 +390,7 @@ Over all multi-threaded settings, `dynamic` was fastest most often (6 of 12), an
 | 7 | 5.47× | 4.66× | OpenMP |
 | 15 | 6.29× | 4.60× | OpenMP |
 
-*Table 12. 4k_color.png, 8 workers.*
+*Table 13. 4k_color.png, 8 workers.*
 
 On one computer, OpenMP was faster than MPI for k = 3 (5.25× against 3.22×). The threads read the image directly from shared memory, while MPI must first copy every block to its process and copy the results back. For a small kernel the blur is short, so that copying is a large part of the total.
 
@@ -394,9 +416,9 @@ The two models suit different machines. OpenMP is simpler to write (one directiv
 
 We built a box-blur low-pass filter three ways: sequential, OpenMP and MPI. All three share one filtering function with border replication and exact integer arithmetic, so the only difference between them is how the work is shared out. For the bonus, the kernel size is read from the command line, and every version works with any odd size.
 
-Correctness came first: all 589 parallel settings that ran gave exactly the same pixels as the sequential version, and the 11 skipped ones were MPI runs with more processes than the image has rows to share out.
+Correctness came first: all 589 parallel settings that ran gave exactly the same pixels as the sequential version, and the 11 skipped ones were MPI runs on an image too small to give every process the rows it needs for the halo exchange.
 
-Both parallel versions paid off on large work. On 4k_color.png with k = 15, OpenMP reached 6.84× with 16 threads and MPI reached 5.58× with 16 processes.
+Both parallel versions paid off on large work. On 4k_color.png with k = 15, OpenMP reached 6.84× with 16 threads (`guided` schedule) and MPI reached 5.58× with 16 processes.
 
 What we learned:
 
@@ -437,3 +459,117 @@ python report/make_screenshots.py --bin-dir build/bin/Release
 python report/make_report.py --bin-dir build/bin/Release
 powershell -File report/export_pdf.ps1
 ```
+
+## 13 Full benchmark results
+
+These tables record every setting that was measured: 10 images, 3 kernel sizes, and every number of threads and processes. Times are averages of five runs in milliseconds. T means OpenMP threads and P means MPI processes; "skip" marks the 11 MPI settings where the 3×3 image is too small to split.
+
+### 13.1 Times on every image
+
+| Image | k | Seq. | 1T | 2T | 4T | 8T | 16T | 1P | 2P | 4P | 8P | 16P |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3×3 gray | 3 | 0.001 | 0.009 | 0.22 | 0.38 | 0.60 | 5.69 | 0.020 | 0.083 | skip | skip | skip |
+| 3×3 gray | 7 | 0.001 | 0.009 | 0.22 | 0.38 | 0.77 | 1.28 | 0.022 | skip | skip | skip | skip |
+| 3×3 gray | 15 | 0.003 | 0.011 | 0.21 | 0.38 | 0.64 | 1.19 | 0.027 | skip | skip | skip | skip |
+| 256×256 gray | 3 | 0.49 | 0.49 | 0.45 | 0.43 | 0.73 | 1.32 | 0.48 | 0.44 | 0.63 | 1.36 | 3.49 |
+| 256×256 gray | 7 | 1.83 | 1.77 | 1.28 | 1.10 | 1.14 | 1.18 | 2.06 | 1.41 | 1.41 | 1.55 | 4.14 |
+| 256×256 gray | 15 | 7.88 | 7.67 | 4.27 | 2.75 | 2.28 | 2.77 | 8.74 | 4.86 | 2.99 | 3.39 | 4.80 |
+| 256×256 RGB | 3 | 1.31 | 1.31 | 1.03 | 0.85 | 0.80 | 1.27 | 1.30 | 1.38 | 1.07 | 1.59 | 3.92 |
+| 256×256 RGB | 7 | 5.45 | 5.72 | 3.68 | 2.61 | 2.15 | 2.18 | 6.30 | 3.93 | 2.48 | 2.90 | 4.88 |
+| 256×256 RGB | 15 | 23.3 | 22.9 | 12.8 | 7.47 | 5.86 | 6.39 | 26.6 | 14.1 | 7.69 | 8.05 | 8.71 |
+| 1280×720 gray | 3 | 6.68 | 6.37 | 3.94 | 2.65 | 2.35 | 2.40 | 6.83 | 4.10 | 2.83 | 3.68 | 5.45 |
+| 1280×720 gray | 7 | 23.6 | 22.9 | 12.3 | 6.91 | 4.78 | 5.93 | 27.3 | 14.7 | 8.01 | 8.93 | 8.30 |
+| 1280×720 gray | 15 | 100.9 | 100.1 | 51.5 | 27.3 | 17.6 | 19.7 | 118.9 | 60.2 | 31.1 | 33.3 | 28.0 |
+| 512×512 RGBA | 3 | 6.86 | 6.53 | 4.03 | 2.56 | 2.47 | 2.44 | 7.16 | 4.30 | 2.84 | 3.99 | 5.50 |
+| 512×512 RGBA | 7 | 28.9 | 30.3 | 15.9 | 8.90 | 6.62 | 6.85 | 33.8 | 17.8 | 10.1 | 10.9 | 10.7 |
+| 512×512 RGBA | 15 | 120.0 | 136.8 | 92.8 | 53.6 | 35.1 | 25.1 | 149.0 | 121.6 | 67.3 | 39.1 | 39.3 |
+| 1920×1080 gray | 3 | 15.4 | 14.8 | 8.05 | 4.76 | 3.46 | 4.31 | 15.8 | 8.86 | 5.63 | 7.26 | 10.1 |
+| 1920×1080 gray | 7 | 52.1 | 55.8 | 42.8 | 23.6 | 14.9 | 13.6 | 66.4 | 40.2 | 52.7 | 45.0 | 26.8 |
+| 1920×1080 gray | 15 | 294.3 | 257.2 | 156.3 | 64.5 | 45.1 | 60.4 | 287.8 | 145.0 | 127.2 | 72.7 | 70.8 |
+| 1280×720 RGB | 3 | 23.1 | 19.2 | 13.3 | 9.46 | 5.67 | 6.78 | 21.3 | 17.7 | 11.5 | 11.5 | 12.3 |
+| 1280×720 RGB | 7 | 78.5 | 79.2 | 41.7 | 21.7 | 18.0 | 17.0 | 90.3 | 45.5 | 24.5 | 26.2 | 26.2 |
+| 1280×720 RGB | 15 | 306.3 | 307.8 | 158.6 | 87.5 | 53.8 | 53.7 | 361.0 | 186.5 | 94.1 | 81.9 | 82.6 |
+| 1920×1080 RGB | 3 | 39.8 | 39.0 | 20.1 | 11.1 | 11.4 | 11.5 | 42.9 | 23.7 | 14.3 | 15.6 | 15.6 |
+| 1920×1080 RGB | 7 | 162.7 | 176.7 | 89.3 | 45.5 | 27.4 | 31.9 | 197.9 | 101.4 | 53.3 | 45.2 | 52.3 |
+| 1920×1080 RGB | 15 | 679.5 | 679.8 | 345.7 | 191.3 | 152.4 | 130.1 | 802.3 | 405.0 | 207.2 | 159.2 | 153.4 |
+| 3840×2160 gray | 3 | 58.9 | 57.2 | 29.4 | 15.6 | 9.77 | 12.5 | 62.9 | 34.2 | 19.7 | 16.8 | 20.9 |
+| 3840×2160 gray | 7 | 209.3 | 202.9 | 103.4 | 52.8 | 31.8 | 38.6 | 245.8 | 126.2 | 72.4 | 45.5 | 64.6 |
+| 3840×2160 gray | 15 | 911.4 | 921.9 | 468.0 | 239.7 | 148.5 | 147.4 | 1,051 | 532.9 | 291.8 | 238.5 | 209.3 |
+| 3840×2160 RGB | 3 | 157.8 | 155.5 | 79.1 | 40.1 | 30.1 | 29.3 | 171.9 | 93.8 | 55.4 | 49.1 | 42.8 |
+| 3840×2160 RGB | 7 | 641.7 | 709.4 | 620.5 | 191.5 | 117.3 | 111.6 | 794.3 | 404.7 | 210.3 | 137.6 | 127.8 |
+| 3840×2160 RGB | 15 | 2,727 | 2,712 | 1,375 | 721.0 | 433.9 | 398.7 | 3,176 | 1,607 | 847.2 | 592.9 | 489.0 |
+
+*Table 14. Average time in ms: sequential, OpenMP (guided schedule) and MPI.*
+
+### 13.2 Speedups on every image
+
+Each value is the sequential time divided by the parallel time, so below 1 means slower than the sequential version. With the same image, kernel size and number of workers, OpenMP (guided schedule) was faster than MPI in 128 of 135 cases. The 3×3 gray image is left out because its times are too short for the timer to give a meaningful ratio.
+
+| Image | k | 1T | 2T | 4T | 8T | 16T | 1P | 2P | 4P | 8P | 16P |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 256×256 gray | 3 | 1.00 | 1.08 | 1.13 | 0.67 | 0.37 | 1.02 | 1.10 | 0.78 | 0.36 | 0.14 |
+| 256×256 gray | 7 | 1.04 | 1.44 | 1.67 | 1.62 | 1.55 | 0.89 | 1.30 | 1.30 | 1.18 | 0.44 |
+| 256×256 gray | 15 | 1.03 | 1.85 | 2.87 | 3.45 | 2.85 | 0.90 | 1.62 | 2.64 | 2.32 | 1.64 |
+| 256×256 RGB | 3 | 1.00 | 1.27 | 1.53 | 1.64 | 1.03 | 1.01 | 0.95 | 1.22 | 0.82 | 0.33 |
+| 256×256 RGB | 7 | 0.95 | 1.48 | 2.09 | 2.54 | 2.50 | 0.86 | 1.39 | 2.20 | 1.88 | 1.12 |
+| 256×256 RGB | 15 | 1.02 | 1.82 | 3.12 | 3.98 | 3.65 | 0.88 | 1.66 | 3.04 | 2.90 | 2.68 |
+| 1280×720 gray | 3 | 1.05 | 1.70 | 2.52 | 2.85 | 2.79 | 0.98 | 1.63 | 2.36 | 1.82 | 1.23 |
+| 1280×720 gray | 7 | 1.03 | 1.91 | 3.41 | 4.93 | 3.98 | 0.86 | 1.60 | 2.94 | 2.64 | 2.84 |
+| 1280×720 gray | 15 | 1.01 | 1.96 | 3.69 | 5.74 | 5.12 | 0.85 | 1.68 | 3.25 | 3.03 | 3.60 |
+| 512×512 RGBA | 3 | 1.05 | 1.70 | 2.68 | 2.77 | 2.81 | 0.96 | 1.59 | 2.42 | 1.72 | 1.25 |
+| 512×512 RGBA | 7 | 0.95 | 1.82 | 3.25 | 4.37 | 4.22 | 0.85 | 1.62 | 2.86 | 2.65 | 2.71 |
+| 512×512 RGBA | 15 | 0.88 | 1.29 | 2.24 | 3.42 | 4.78 | 0.81 | 0.99 | 1.78 | 3.07 | 3.06 |
+| 1920×1080 gray | 3 | 1.04 | 1.91 | 3.22 | 4.43 | 3.56 | 0.97 | 1.73 | 2.73 | 2.12 | 1.52 |
+| 1920×1080 gray | 7 | 0.93 | 1.22 | 2.21 | 3.50 | 3.83 | 0.78 | 1.30 | 0.99 | 1.16 | 1.95 |
+| 1920×1080 gray | 15 | 1.14 | 1.88 | 4.56 | 6.52 | 4.87 | 1.02 | 2.03 | 2.31 | 4.05 | 4.16 |
+| 1280×720 RGB | 3 | 1.20 | 1.74 | 2.45 | 4.08 | 3.41 | 1.09 | 1.31 | 2.01 | 2.02 | 1.89 |
+| 1280×720 RGB | 7 | 0.99 | 1.88 | 3.62 | 4.37 | 4.61 | 0.87 | 1.73 | 3.21 | 2.99 | 2.99 |
+| 1280×720 RGB | 15 | 1.00 | 1.93 | 3.50 | 5.70 | 5.70 | 0.85 | 1.64 | 3.26 | 3.74 | 3.71 |
+| 1920×1080 RGB | 3 | 1.02 | 1.98 | 3.59 | 3.49 | 3.45 | 0.93 | 1.68 | 2.79 | 2.55 | 2.54 |
+| 1920×1080 RGB | 7 | 0.92 | 1.82 | 3.57 | 5.94 | 5.10 | 0.82 | 1.60 | 3.05 | 3.60 | 3.11 |
+| 1920×1080 RGB | 15 | 1.00 | 1.97 | 3.55 | 4.46 | 5.22 | 0.85 | 1.68 | 3.28 | 4.27 | 4.43 |
+| 3840×2160 gray | 3 | 1.03 | 2.00 | 3.79 | 6.03 | 4.71 | 0.94 | 1.72 | 2.98 | 3.50 | 2.82 |
+| 3840×2160 gray | 7 | 1.03 | 2.02 | 3.96 | 6.58 | 5.43 | 0.85 | 1.66 | 2.89 | 4.60 | 3.24 |
+| 3840×2160 gray | 15 | 0.99 | 1.95 | 3.80 | 6.14 | 6.18 | 0.87 | 1.71 | 3.12 | 3.82 | 4.35 |
+| 3840×2160 RGB | 3 | 1.01 | 1.99 | 3.93 | 5.25 | 5.38 | 0.92 | 1.68 | 2.85 | 3.22 | 3.69 |
+| 3840×2160 RGB | 7 | 0.90 | 1.03 | 3.35 | 5.47 | 5.75 | 0.81 | 1.59 | 3.05 | 4.66 | 5.02 |
+| 3840×2160 RGB | 15 | 1.01 | 1.98 | 3.78 | 6.29 | 6.84 | 0.86 | 1.70 | 3.22 | 4.60 | 5.58 |
+
+*Table 15. Speedup over the sequential version: OpenMP (guided schedule) and MPI.*
+
+### 13.3 Times with the other OpenMP schedules
+
+| Image | k | D-1T | D-2T | D-4T | D-8T | D-16T | S-1T | S-2T | S-4T | S-8T | S-16T |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3×3 gray | 3 | 0.010 | 0.22 | 0.40 | 0.69 | 1.28 | 0.005 | 0.24 | 0.34 | 0.64 | 1.24 |
+| 3×3 gray | 7 | 0.013 | 0.21 | 0.36 | 0.81 | 1.35 | 0.005 | 0.18 | 0.41 | 0.70 | 1.30 |
+| 3×3 gray | 15 | 0.011 | 0.28 | 0.43 | 0.81 | 1.29 | 0.008 | 0.21 | 0.37 | 0.76 | 1.36 |
+| 256×256 gray | 3 | 0.57 | 0.44 | 0.40 | 0.72 | 1.12 | 0.49 | 0.66 | 0.59 | 0.90 | 1.34 |
+| 256×256 gray | 7 | 1.76 | 1.13 | 0.93 | 0.94 | 1.49 | 1.76 | 1.65 | 1.17 | 1.49 | 1.84 |
+| 256×256 gray | 15 | 7.69 | 4.54 | 2.69 | 2.44 | 2.55 | 7.73 | 4.73 | 3.39 | 2.98 | 3.09 |
+| 256×256 RGB | 3 | 1.25 | 0.95 | 0.83 | 0.83 | 1.38 | 1.28 | 1.07 | 1.08 | 1.28 | 1.89 |
+| 256×256 RGB | 7 | 5.73 | 3.24 | 2.66 | 2.12 | 2.11 | 5.76 | 3.65 | 2.65 | 2.42 | 2.64 |
+| 256×256 RGB | 15 | 22.9 | 12.6 | 7.13 | 5.53 | 6.40 | 23.4 | 12.3 | 7.84 | 6.17 | 5.43 |
+| 1280×720 gray | 3 | 6.40 | 3.92 | 2.70 | 2.35 | 2.13 | 6.41 | 4.16 | 3.21 | 2.91 | 3.15 |
+| 1280×720 gray | 7 | 22.9 | 12.2 | 6.87 | 4.65 | 5.84 | 22.7 | 12.4 | 7.03 | 6.87 | 6.32 |
+| 1280×720 gray | 15 | 99.4 | 52.2 | 27.5 | 16.0 | 19.7 | 100.9 | 51.8 | 27.6 | 17.9 | 20.1 |
+| 512×512 RGBA | 3 | 6.50 | 4.14 | 2.71 | 2.26 | 2.42 | 6.98 | 4.66 | 3.24 | 2.77 | 3.20 |
+| 512×512 RGBA | 7 | 30.5 | 15.8 | 9.09 | 6.18 | 6.70 | 30.3 | 16.2 | 9.22 | 7.71 | 7.97 |
+| 512×512 RGBA | 15 | 119.2 | 60.9 | 32.5 | 27.4 | 38.4 | 118.1 | 60.3 | 31.4 | 28.8 | 25.5 |
+| 1920×1080 gray | 3 | 14.9 | 8.22 | 4.77 | 3.23 | 3.91 | 16.1 | 9.85 | 5.11 | 4.94 | 4.72 |
+| 1920×1080 gray | 7 | 51.7 | 26.7 | 14.2 | 9.53 | 12.8 | 52.5 | 27.6 | 15.2 | 13.9 | 13.3 |
+| 1920×1080 gray | 15 | 313.6 | 176.8 | 96.9 | 52.5 | 41.7 | 285.7 | 211.3 | 138.1 | 66.9 | 67.9 |
+| 1280×720 RGB | 3 | 18.0 | 14.0 | 8.72 | 5.57 | 5.05 | 17.7 | 15.9 | 9.11 | 6.92 | 5.79 |
+| 1280×720 RGB | 7 | 79.0 | 41.1 | 21.7 | 12.3 | 16.8 | 81.0 | 40.8 | 21.6 | 15.8 | 17.1 |
+| 1280×720 RGB | 15 | 307.4 | 158.6 | 83.2 | 56.2 | 60.6 | 307.9 | 157.4 | 90.1 | 84.6 | 68.7 |
+| 1920×1080 RGB | 3 | 38.8 | 20.0 | 10.9 | 7.46 | 9.76 | 39.0 | 20.3 | 11.0 | 8.72 | 10.1 |
+| 1920×1080 RGB | 7 | 176.3 | 89.5 | 45.8 | 26.3 | 31.8 | 177.4 | 88.9 | 45.9 | 37.1 | 33.4 |
+| 1920×1080 RGB | 15 | 684.8 | 343.5 | 174.8 | 110.2 | 111.5 | 682.8 | 346.0 | 176.1 | 118.2 | 112.8 |
+| 3840×2160 gray | 3 | 57.8 | 29.7 | 15.5 | 9.73 | 12.5 | 57.5 | 29.3 | 16.1 | 11.1 | 13.7 |
+| 3840×2160 gray | 7 | 203.7 | 103.0 | 52.8 | 31.7 | 38.7 | 203.2 | 103.4 | 53.0 | 34.2 | 39.1 |
+| 3840×2160 gray | 15 | 926.3 | 472.8 | 240.9 | 152.8 | 147.8 | 915.2 | 458.3 | 234.3 | 152.8 | 155.6 |
+| 3840×2160 RGB | 3 | 156.3 | 78.9 | 40.6 | 33.9 | 31.4 | 156.2 | 79.5 | 41.8 | 41.7 | 30.1 |
+| 3840×2160 RGB | 7 | 700.4 | 354.9 | 179.5 | 136.7 | 122.9 | 705.5 | 365.4 | 215.0 | 135.4 | 119.1 |
+| 3840×2160 RGB | 15 | 2,713 | 1,376 | 703.1 | 407.2 | 396.4 | 2,748 | 1,380 | 711.5 | 505.3 | 399.8 |
+
+*Table 16. Average OpenMP time in ms with the other schedules: D = dynamic, S = static.*
